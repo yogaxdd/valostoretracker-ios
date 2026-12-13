@@ -248,6 +248,31 @@ struct SkinLevelInfo: Equatable {
     var displayName: String
     var displayIcon: String?
     var streamedVideo: String?
+    var levelItem: String?
+
+    /// Label pendek gaya VST ("Warna dasar", "Efek visual", "Finisher", ...).
+    var shortLabel: String {
+        switch levelItem {
+        case nil: return "Warna dasar"
+        case "EEquippableSkinLevelItem::VFX": return "Efek visual"
+        case "EEquippableSkinLevelItem::Finisher": return "Finisher"
+        case "EEquippableSkinLevelItem::Animation": return "Animasi"
+        case "EEquippableSkinLevelItem::SoundEffects": return "Efek suara"
+        case "EEquippableSkinLevelItem::KillEffect": return "Efek kill"
+        case "EEquippableSkinLevelItem::KillCounter": return "Penghitung kill"
+        case "EEquippableSkinLevelItem::KillBanner": return "Banner kill"
+        case "EEquippableSkinLevelItem::Transformation": return "Transformasi"
+        case "EEquippableSkinLevelItem::HeartbeatAndMapSensor": return "Sensor jantung"
+        case "EEquippableSkinLevelItem::FishAnimation": return "Animasi ikan"
+        case "EEquippableSkinLevelItem::InspectAndKill": return "Inspect & kill"
+        case "EEquippableSkinLevelItem::TopFrag": return "Top frag"
+        case "EEquippableSkinLevelItem::SongShuffle": return "Acak lagu"
+        case "EEquippableSkinLevelItem::AttackerDefenderSwap": return "Ganti sisi"
+        case "EEquippableSkinLevelItem::Randomizer": return "Acak varian"
+        case "EEquippableSkinLevelItem::Voiceover": return "Suara"
+        default: return "Upgrade"
+        }
+    }
 }
 
 struct SkinChromaInfo: Equatable {

@@ -1172,7 +1172,7 @@ enum RiotAPI {
                 catalogs.weaponsById[weapon.uuid.lowercased()] = weaponName
                 for skin in weapon.skins ?? [] {
                     let levelInfos: [SkinLevelInfo] = (skin.levels ?? []).map {
-                        SkinLevelInfo(uuid: $0.uuid, displayName: $0.displayName ?? skin.displayName ?? "Skin", displayIcon: $0.displayIcon, streamedVideo: $0.streamedVideo)
+                        SkinLevelInfo(uuid: $0.uuid, displayName: $0.displayName ?? skin.displayName ?? "Skin", displayIcon: $0.displayIcon, streamedVideo: $0.streamedVideo, levelItem: $0.levelItem)
                     }
                     let levelIds = levelInfos.map { $0.uuid.lowercased() }
                     for lid in levelIds { catalogs.levelWeapon[lid] = weaponName }
@@ -1334,6 +1334,7 @@ private struct VASkinLevel: Decodable {
     let displayName: String?
     let displayIcon: String?
     let streamedVideo: String?
+    let levelItem: String?
 }
 
 private struct VAWeapon: Decodable {
