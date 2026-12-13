@@ -8,29 +8,59 @@ struct ContentView: View {
         ZStack {
             AmbientBackground()
             TabView(selection: $selectedTab) {
-                ShopView()
-                    .tabItem { Label("Shop", systemImage: "bag.fill") }
-                    .tag(0)
-                WishlistView()
-                    .tabItem { Label("Wishlist", systemImage: "heart.fill") }
-                    .tag(1)
-                HistoryView()
-                    .tabItem { Label("Catatan", systemImage: "calendar") }
-                    .tag(2)
-                SearchView()
-                    .tabItem { Label("Cari", systemImage: "magnifyingglass") }
-                    .tag(3)
-                SettingsView()
-                    .tabItem { Label("Atur", systemImage: "slider.horizontal.3") }
-                    .tag(4)
-                ProfileView()
-                    .tabItem { Label("Profil", systemImage: "person.crop.circle.fill") }
-                    .tag(5)
+                Tab(value: 0) {
+                    ShopView()
+                } label: {
+                    Label("Shop", systemImage: "cart.fill")
+                }
+                Tab(value: 1) {
+                    WishlistView()
+                } label: {
+                    Label("Wishlist", systemImage: "heart.fill")
+                }
+                Tab(value: 2) {
+                    HistoryView()
+                } label: {
+                    Label("Catatan", systemImage: "calendar")
+                }
+                Tab(value: 3) {
+                    SearchView()
+                } label: {
+                    Label("Cari", systemImage: "magnifyingglass")
+                }
+                Tab(value: 4) {
+                    SettingsView()
+                } label: {
+                    Label("Atur", systemImage: "slider.horizontal.3")
+                }
+                Tab(value: 5) {
+                    ProfileView()
+                } label: {
+                    profileTabLabel
+                }
             }
             .tint(Palette.accent)
         }
         .task {
             await store.bootstrap()
+        }
+    }
+
+    @ViewBuilder
+    private var profileTabLabel: some View {
+        if let art = store.profile?.cardSmallArt, let url = URL(string: art) {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.crop.circle.fill")
+                }
+            }
+            .frame(width: 26, height: 26)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            Text("Profil")
+        } else {
+            Label("Profil", systemImage: "person.crop.circle.fill")
         }
     }
 }

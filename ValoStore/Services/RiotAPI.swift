@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 
 // MARK: - Error
@@ -5,10 +6,13 @@ import Foundation
 enum APIError: LocalizedError {
     case message(String)
     case http(Int, String)
+    case sessionExpired
 
     var errorDescription: String? {
         switch self {
         case .message(let m): return m
+        case .sessionExpired:
+            return "Sesi Riot sudah habis. Login ulang di tab Profil."
         case .http(let code, let body):
             if code == 401 || code == 403 {
                 return "Sesi Riot kedaluwarsa atau ditolak (\(code)). Login ulang di tab Profil."
@@ -37,28 +41,89 @@ struct RankInfo: Equatable {
     var icon: String?
 }
 
+struct BPRewardDef: Equatable {
+    var type: String
+    var uuid: String
+    var amount: Int
+}
+
+struct BPLevelDef: Equatable {
+    var reward: BPRewardDef
+    var xp: Int
+}
+
+struct BPChapterDef: Equatable {
+    var isEpilogue: Bool
+    var levels: [BPLevelDef]
+    var freeRewards: [BPRewardDef]
+}
+
+struct BPContractDef: Equatable {
+    var uuid: String
+    var seasonId: String
+    var chapters: [BPChapterDef]
+
+    var flatLevels: [BPLevelDef] { chapters.flatMap { $0.levels } }
+}
+
+struct MissionDef: Equatable {
+    var title: String
+    var xp: Int
+    var goal: Int
+    var isWeekly: Bool
+}
+
 struct Catalogs {
     var skinLevels: [String: SkinInfo] = [:]
     var skinLevelOrder: [String] = []
     var levelWeapon: [String: String] = [:]
     var bundles: [String: SkinInfo] = [:]
     var sprays: [String: SkinInfo] = [:]
+    var sprayArts: [String: [String]] = [:]
     var cards: [String: CardInfo] = [:]
     var buddies: [String: SkinInfo] = [:]
+    var buddyLevels: [String: SkinInfo] = [:]
     var titles: [String: String] = [:]
+    var titlesText: [String: String] = [:]
+    var levelBorders: [String: String] = [:]
+    var weaponsById: [String: String] = [:]
+    var currencyIcons: [String: String] = [:]
+    var currencyNames: [String: String] = [:]
     var clientVersion: String = "release-10.00-shipping-1-0"
     var catalog: [CatalogItem] = []
+    var itemByLevelId: [String: CatalogItem] = [:]
     var rankTiers: [Int: RankInfo] = [:]
+    var outOfRotationLevelIds: Set<String> = []
+    var episodeByLevelId: [String: String] = [:]
+    var bpContractsBySeason: [String: BPContractDef] = [:]
+    var missionsById: [String: MissionDef] = [:]
+    var seasonsById: [String: String] = [:]
+
+    var vpIcon: String? { currencyIcons[RiotAPI.vpId] }
+    var rpIcon: String? { currencyIcons[RiotAPI.rpId] }
+    var kcIcon: String? { currencyIcons[RiotAPI.kcId] }
 
     /// Cari nama + ikon item apa pun (skin/spray/card/buddy/title).
-    func resolve(_ itemId: String) -> (name: String, icon: String?, kind: String)? {
+    func resolve(_ itemId: String) -> (name: String, icon: String?, kind: String, skinUuid: String, skinLevelId: String)? {
         let id = itemId.lowercased()
-        if let s = skinLevels[id] { return (s.name, s.icon, "Skin") }
-        if let s = sprays[id] { return (prefixed(s.name, kind: "Spray"), s.icon, "Spray") }
-        if let c = cards[id] { return (prefixed(c.name, kind: "Card"), c.largeArt ?? c.wideArt ?? c.smallArt, "Card") }
-        if let b = buddies[id] { return (prefixed(b.name, kind: "Buddy"), b.icon, "Buddy") }
-        if let t = titles[id] { return (t, nil, "Title") }
+        if let s = skinLevels[id] {
+            return (s.name, s.icon, "Skin", itemByLevelId[id]?.uuid ?? "", id)
+        }
+        if let s = sprays[id] { return (prefixed(s.name, kind: "Spray"), s.icon, "Spray", "", "") }
+        if let c = cards[id] { return (prefixed(c.name, kind: "Card"), c.largeArt ?? c.wideArt ?? c.smallArt, "Card", "", "") }
+        if let b = buddies[id] { return (prefixed(b.name, kind: "Buddy"), b.icon, "Buddy", "", "") }
+        if let b = buddyLevels[id] { return (prefixed(b.name, kind: "Buddy"), b.icon, "Buddy", "", "") }
+        if let t = titles[id] { return (t, nil, "Title", "", "") }
         return nil
+    }
+
+    func kindLabel(_ kind: String) -> String {
+        switch kind {
+        case "Buddy": return "Gantungan Senjata"
+        case "Card": return "Kartu Pemain"
+        case "Title": return "Titel"
+        default: return kind
+        }
     }
 
     private func prefixed(_ name: String, kind: String) -> String {
@@ -89,6 +154,8 @@ enum RiotAPI {
     static let skinLevelTypeId = "e7c63390-eda7-46e0-bb7a-a6a7820c0a07"
     static let clientPlatform = "ew0KCSJwbGF0Zm9ybVR5cGUiOiAiUEMiLA0KCSJwbGF0Zm9ybU9TIjogIldpbmRvd3MiLA0KCSJwbGF0Zm9ybU9TVmVyc2lvbiI6ICIxMC4wLjE5MDQyLjEuMjU2LjY0Yml0IiwNCgkicGxhdGZvcm1DaGlwc2V0IjogIlVua25vd24iDQp9"
     static let loginURL = "https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&scope=account%20openid&nonce=1"
+    /// Authorize kedua (client riot-client) agar cookie terikat ke client reauth — pola VST.
+    static let secondAuthorizeURL = "https://auth.riotgames.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%2Fredirect&client_id=riot-client&response_type=token%20id_token&scope=openid%20link%20ban%20lol_region%20account&nonce=1"
 
     // MARK: HTTP helper
 
@@ -136,6 +203,17 @@ enum RiotAPI {
         "https://pd.\(region).a.pvp.net"
     }
 
+    private static func sharedBase(_ region: String) -> String {
+        let shard: String
+        switch region.lowercased() {
+        case "br", "latam", "na": shard = "na"
+        case "eu": shard = "eu"
+        case "kr": shard = "kr"
+        default: shard = "ap"
+        }
+        return "https://shared.\(shard).a.pvp.net"
+    }
+
     // MARK: Helper JSON toleran (API Riot tidak resmi, bentuk bisa bergeser)
 
     private static func jDict(_ v: Any?) -> [String: Any] {
@@ -154,6 +232,10 @@ enum RiotAPI {
         if let n = v as? NSNumber { return n.intValue }
         if let s = v as? String { return Int(s) }
         return nil
+    }
+
+    private static func jBool(_ v: Any?) -> Bool {
+        (v as? NSNumber)?.boolValue ?? false
     }
 
     private static func jsonRoot(_ data: Data) -> [String: Any]? {
@@ -181,12 +263,16 @@ enum RiotAPI {
         return Date(timeIntervalSince1970: exp)
     }
 
-    static func authenticate(redirectUrl: String) async throws -> Session {
+    static func authenticate(redirectUrl: String, cookies: [StoredCookie] = []) async throws -> Session {
         let (accessToken, idToken) = extractTokens(from: redirectUrl)
         guard let accessToken else {
             throw APIError.message("access_token tidak ditemukan di URL redirect. Pastikan URL lengkap sampai bagian #access_token=...")
         }
+        return try await completeSession(accessToken: accessToken, idToken: idToken, cookies: cookies, existing: nil)
+    }
 
+    /// Lengkapi token menjadi sesi: entitlements + userinfo (+ geo bila perlu).
+    static func completeSession(accessToken: String, idToken: String?, cookies: [StoredCookie], existing: Session?) async throws -> Session {
         let entData = try await request(
             "https://entitlements.auth.riotgames.com/api/token/v1",
             method: "POST",
@@ -207,8 +293,8 @@ enum RiotAPI {
             throw APIError.message("Gagal mendapatkan PUUID dari userinfo.")
         }
 
-        var region = "ap"
-        if let idToken {
+        var region = existing?.region ?? "ap"
+        if existing == nil || existing?.puuid != puuid, let idToken {
             let geoBody = try JSONSerialization.data(withJSONObject: ["id_token": idToken])
             if let geoData = try? await request(
                 "https://riot-geo.pas.si.riotgames.com/pas/v1/product/valorant",
@@ -226,9 +312,57 @@ enum RiotAPI {
             puuid: puuid,
             accessToken: accessToken,
             entitlementsToken: entitlementsToken,
-            gameName: user.acct?.game_name,
-            tagLine: user.acct?.tag_line
+            gameName: user.acct?.game_name ?? existing?.gameName,
+            tagLine: user.acct?.tag_line ?? existing?.tagLine,
+            idToken: idToken ?? existing?.idToken,
+            cookies: cookies
         )
+    }
+
+    /// Reauth API murni HTTP memakai cookie tersimpan (pola VST):
+    /// POST /api/v1/authorization client riot-client, token baru dari
+    /// response.parameters.uri, Set-Cookie digabungkan (rotasi cookie).
+    static func reauth(session: Session) async throws -> Session {
+        guard !session.cookies.isEmpty else { throw APIError.sessionExpired }
+        let header = CookieStore.cookieHeader(from: session.cookies)
+        guard !header.isEmpty else { throw APIError.sessionExpired }
+
+        guard let url = URL(string: "https://auth.riotgames.com/api/v1/authorization") else {
+            throw APIError.message("URL reauth tidak valid.")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(header, forHTTPHeaderField: "Cookie")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "client_id": "riot-client",
+            "nonce": "1",
+            "redirect_uri": "http://localhost/redirect",
+            "response_type": "token id_token",
+            "scope": "openid link ban lol_region account",
+        ])
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.message("Respons reauth tidak valid.")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.http(http.statusCode, String((String(data: data, encoding: .utf8) ?? "").prefix(200)))
+        }
+        guard let root = jsonRoot(data) else {
+            throw APIError.message("Respons reauth tidak terbaca.")
+        }
+        // type "auth" = cookie sudah mati, Riot minta login interaktif.
+        guard jStr(root["type"]) == "response",
+              let uri = jStr(jDict(jDict(root["response"])["parameters"])["uri"]) else {
+            throw APIError.sessionExpired
+        }
+        let (accessToken, idToken) = extractTokens(from: uri)
+        guard let accessToken else { throw APIError.sessionExpired }
+
+        let merged = CookieStore.merge(existing: session.cookies, response: http, url: url)
+        return try await completeSession(accessToken: accessToken, idToken: idToken, cookies: merged, existing: session)
     }
 
     private static func extractTokens(from redirectUrl: String) -> (String?, String?) {
@@ -295,41 +429,64 @@ enum RiotAPI {
                 displayName: item.displayName,
                 displayIcon: item.displayIcon,
                 costVp: prices[idx % prices.count],
-                weapon: item.weapon
+                weapon: item.weapon,
+                skinLevelId: item.levelIds.first ?? "",
+                skinUuid: item.uuid,
+                tierLabel: item.tierLabel,
+                tierColorHex: item.tierColorHex
             )
         }
 
-        let bundle = FeaturedBundle(
-            name: "Featured Bundle (Demo)",
-            displayIcon: nil,
-            priceVp: 7100,
-            remainingSeconds: 432000,
-            items: offers.prefix(3).map {
-                BundleItem(offerId: $0.offerId, displayName: $0.displayName, displayIcon: $0.displayIcon, costVp: $0.costVp, baseCostVp: $0.costVp)
-            }
-        )
+        func demoBundle(name: String, esports: Bool, remaining: Int) -> FeaturedBundle {
+            FeaturedBundle(
+                dataAssetId: "demo-\(name)",
+                name: name,
+                displayIcon: nil,
+                priceVp: 7100,
+                basePriceVp: 12625,
+                remainingSeconds: remaining,
+                items: offers.prefix(3).enumerated().map { idx, offer in
+                    BundleItem(
+                        offerId: offer.offerId,
+                        displayName: offer.displayName,
+                        displayIcon: offer.displayIcon,
+                        costVp: idx == 0 ? 0 : offer.costVp,
+                        baseCostVp: offer.costVp,
+                        kind: "Skin",
+                        isPromo: idx == 0,
+                        skinLevelId: offer.skinLevelId,
+                        skinUuid: offer.skinUuid
+                    )
+                },
+                isEsports: esports
+            )
+        }
 
         var bonus: [BonusOffer] = []
         if offers.count >= 2 {
             bonus = [
-                BonusOffer(offerId: "nm-1", displayName: offers[0].displayName, displayIcon: offers[0].displayIcon, costVp: 1775, discountPercent: 35, discountCostVp: 1154, weapon: offers[0].weapon),
-                BonusOffer(offerId: "nm-2", displayName: offers[1].displayName, displayIcon: offers[1].displayIcon, costVp: 2175, discountPercent: 20, discountCostVp: 1740, weapon: offers[1].weapon),
+                BonusOffer(offerId: "nm-1", displayName: offers[0].displayName, displayIcon: offers[0].displayIcon, costVp: 1775, discountPercent: 35, discountCostVp: 1154, weapon: offers[0].weapon, skinLevelId: offers[0].skinLevelId, skinUuid: offers[0].skinUuid, tierLabel: offers[0].tierLabel, tierColorHex: offers[0].tierColorHex),
+                BonusOffer(offerId: "nm-2", displayName: offers[1].displayName, displayIcon: offers[1].displayIcon, costVp: 2175, discountPercent: 20, discountCostVp: 1740, weapon: offers[1].weapon, skinLevelId: offers[1].skinLevelId, skinUuid: offers[1].skinUuid, tierLabel: offers[1].tierLabel, tierColorHex: offers[1].tierColorHex),
             ]
         }
 
         var accessories: [AccessoryOffer] = []
-        if let spray = catalogs.sprays.values.first {
-            accessories.append(AccessoryOffer(offerId: "demo-acc-spray", displayName: spray.name, displayIcon: spray.icon, costKc: 4000, kind: "Spray"))
+        if let (sprayId, spray) = catalogs.sprays.first {
+            accessories.append(AccessoryOffer(offerId: "demo-acc-spray", displayName: spray.name, displayIcon: spray.icon, costKc: 4000, kind: "Spray", arts: catalogs.sprayArts[sprayId] ?? []))
         }
         if let card = catalogs.cards.values.first {
-            accessories.append(AccessoryOffer(offerId: "demo-acc-card", displayName: card.name, displayIcon: card.largeArt ?? card.wideArt ?? card.smallArt, costKc: 4500, kind: "Card"))
+            let arts = [card.wideArt, card.largeArt, card.smallArt].compactMap { $0 }
+            accessories.append(AccessoryOffer(offerId: "demo-acc-card", displayName: card.name, displayIcon: card.largeArt ?? card.wideArt ?? card.smallArt, costKc: 4500, kind: "Card", arts: arts))
         }
 
         return StorefrontResult(
             mode: "demo",
             remainingSeconds: 54321,
             dailyOffers: offers,
-            featuredBundle: bundle,
+            bundles: [
+                demoBundle(name: "Featured Bundle (Demo)", esports: false, remaining: 432000),
+                demoBundle(name: "VCT x Demo", esports: true, remaining: 864000),
+            ],
             bonusStore: bonus,
             bonusRemainingSeconds: 2 * 86400 + 3600,
             accessoryStore: accessories,
@@ -348,24 +505,31 @@ enum RiotAPI {
         let daily: [DailyOffer] = jArr(panel["SingleItemStoreOffers"]).map { offer in
             let itemId = (firstRewardId(offer) ?? jStr(offer["OfferID"]) ?? "").lowercased()
             let skin = catalogs.skinLevels[itemId]
+            let item = catalogs.itemByLevelId[itemId]
             return DailyOffer(
                 offerId: jStr(offer["OfferID"]) ?? itemId,
                 displayName: skin?.name ?? itemId,
                 displayIcon: skin?.icon,
                 costVp: jInt(jDict(offer["Cost"])[vpId]) ?? 0,
-                weapon: catalogs.levelWeapon[itemId]
+                weapon: catalogs.levelWeapon[itemId],
+                skinLevelId: itemId,
+                skinUuid: item?.uuid ?? "",
+                tierLabel: item?.tierLabel,
+                tierColorHex: item?.tierColorHex
             )
         }
 
-        // Bundle
-        var bundle: FeaturedBundle?
+        // Semua bundle (FeaturedBundle.Bundles); VCT = E-Sports.
         let featured = jDict(root["FeaturedBundle"])
-        var bundleRaw = jDict(featured["Bundle"])
-        if bundleRaw.isEmpty {
-            bundleRaw = jArr(featured["Bundles"]).first ?? [:]
+        var bundleRaws = jArr(featured["Bundles"])
+        if bundleRaws.isEmpty {
+            let single = jDict(featured["Bundle"])
+            if !single.isEmpty { bundleRaws = [single] }
         }
-        if !bundleRaw.isEmpty {
-            let info = jStr(bundleRaw["DataAssetID"]).flatMap { catalogs.bundles[$0.lowercased()] }
+        let bundles: [FeaturedBundle] = bundleRaws.map { bundleRaw in
+            let dataAssetId = (jStr(bundleRaw["DataAssetID"]) ?? "").lowercased()
+            let info = catalogs.bundles[dataAssetId]
+            let name = info?.name ?? "Featured Bundle"
             let items: [BundleItem] = jArr(bundleRaw["Items"]).map { item in
                 let itemId = (jStr(jDict(item["Item"])["ItemID"]) ?? "").lowercased()
                 let resolved = catalogs.resolve(itemId)
@@ -376,21 +540,28 @@ enum RiotAPI {
                     displayName: resolved?.name ?? itemId,
                     displayIcon: resolved?.icon,
                     costVp: disc,
-                    baseCostVp: base
+                    baseCostVp: base,
+                    kind: resolved?.kind ?? "Skin",
+                    isPromo: jBool(item["IsPromoItem"]) || disc == 0,
+                    skinLevelId: resolved?.skinLevelId ?? "",
+                    skinUuid: resolved?.skinUuid ?? ""
                 )
             }
+            let basePrice = jInt(jDict(bundleRaw["TotalBaseCost"])[vpId]) ?? items.reduce(0) { $0 + $1.baseCostVp }
             let price = jInt(jDict(bundleRaw["TotalDiscountedCost"])[vpId])
-                ?? jInt(jDict(bundleRaw["TotalBaseCost"])[vpId])
                 ?? items.reduce(0) { $0 + $1.costVp }
             let remaining = jInt(bundleRaw["DurationRemainingInSeconds"])
                 ?? jInt(featured["BundleRemainingDurationInSeconds"])
                 ?? 0
-            bundle = FeaturedBundle(
-                name: info?.name ?? "Featured Bundle",
+            return FeaturedBundle(
+                dataAssetId: dataAssetId,
+                name: name,
                 displayIcon: info?.icon,
                 priceVp: price,
+                basePriceVp: basePrice,
                 remainingSeconds: remaining,
-                items: items
+                items: items,
+                isEsports: name.uppercased().contains("VCT")
             )
         }
 
@@ -400,6 +571,7 @@ enum RiotAPI {
             let offer = jDict(entry["Offer"])
             let itemId = (firstRewardId(offer) ?? jStr(offer["OfferID"]) ?? "").lowercased()
             let skin = catalogs.skinLevels[itemId]
+            let item = catalogs.itemByLevelId[itemId]
             return BonusOffer(
                 offerId: jStr(offer["OfferID"]) ?? itemId,
                 displayName: skin?.name ?? itemId,
@@ -407,7 +579,11 @@ enum RiotAPI {
                 costVp: jInt(jDict(offer["Cost"])[vpId]) ?? 0,
                 discountPercent: jInt(entry["DiscountPercent"]) ?? 0,
                 discountCostVp: jInt(jDict(entry["DiscountCosts"])[vpId]) ?? 0,
-                weapon: catalogs.levelWeapon[itemId]
+                weapon: catalogs.levelWeapon[itemId],
+                skinLevelId: itemId,
+                skinUuid: item?.uuid ?? "",
+                tierLabel: item?.tierLabel,
+                tierColorHex: item?.tierColorHex
             )
         }
 
@@ -418,12 +594,24 @@ enum RiotAPI {
             guard !offer.isEmpty else { return nil }
             let itemId = (firstRewardId(offer) ?? jStr(offer["OfferID"]) ?? "").lowercased()
             let resolved = catalogs.resolve(itemId)
+            var arts: [String] = []
+            switch resolved?.kind {
+            case "Card":
+                if let c = catalogs.cards[itemId] {
+                    arts = [c.wideArt, c.largeArt, c.smallArt].compactMap { $0 }
+                }
+            case "Spray":
+                arts = catalogs.sprayArts[itemId] ?? []
+            default:
+                if let icon = resolved?.icon { arts = [icon] }
+            }
             return AccessoryOffer(
                 offerId: jStr(offer["OfferID"]) ?? itemId,
                 displayName: resolved?.name ?? itemId,
                 displayIcon: resolved?.icon,
                 costKc: jInt(jDict(offer["Cost"])[kcId]) ?? 0,
-                kind: resolved?.kind ?? "Aksesori"
+                kind: resolved?.kind ?? "Aksesori",
+                arts: arts
             )
         }
         let accessoryRemaining = jInt(accessoryStore["AccessoryStoreRemainingDurationInSeconds"])
@@ -434,7 +622,7 @@ enum RiotAPI {
             mode: mode,
             remainingSeconds: jInt(panel["SingleItemOffersRemainingDurationInSeconds"]) ?? 0,
             dailyOffers: daily,
-            featuredBundle: bundle,
+            bundles: bundles,
             bonusStore: bonus,
             bonusRemainingSeconds: jInt(bonusStore["BonusStoreRemainingDurationInSeconds"]) ?? 0,
             accessoryStore: accessories,
@@ -464,14 +652,15 @@ enum RiotAPI {
         guard let catalogs = try? await CatalogCache.shared.get() else { return profile }
         let headers = riotHeaders(session, clientVersion: catalogs.clientVersion)
 
-        if let data = try? await request(
-            "\(pdBase(session.region))/personalization/v2/players/\(session.puuid)/playerloadout",
-            headers: headers
-        ), let loadout = try? JSONDecoder().decode(LoadoutResponse.self, from: data),
-           let cardId = loadout.Identity?.PlayerCardID?.lowercased(),
-           let card = catalogs.cards[cardId] {
-            profile.cardSmallArt = card.smallArt
-            profile.cardWideArt = card.wideArt
+        if let loadout = try? await fetchLoadout(session: session) {
+            if let cardId = loadout.cardId?.lowercased(), let card = catalogs.cards[cardId] {
+                profile.cardSmallArt = card.smallArt
+                profile.cardWideArt = card.wideArt
+                profile.cardLargeArt = card.largeArt
+            }
+            profile.accountLevel = loadout.accountLevel
+            profile.titleText = loadout.titleText
+            profile.levelBorderIcon = loadout.levelBorderIcon
         }
 
         if let data = try? await request(
@@ -497,6 +686,387 @@ enum RiotAPI {
         return Set(entries.compactMap { jStr($0["ItemID"])?.lowercased() })
     }
 
+    // MARK: Loadout (pratinjau dalam game, read-only)
+
+    static func fetchLoadout(session: Session) async throws -> LoadoutInfo {
+        let catalogs = try await CatalogCache.shared.get()
+        let data = try await request(
+            "\(pdBase(session.region))/personalization/v3/players/\(session.puuid)/playerloadout",
+            headers: riotHeaders(session, clientVersion: catalogs.clientVersion)
+        )
+        guard let root = jsonRoot(data) else {
+            throw APIError.message("Loadout tidak terbaca.")
+        }
+        var loadout = LoadoutInfo()
+        let identity = jDict(root["Identity"])
+        loadout.cardId = jStr(identity["PlayerCardID"])
+        if let titleId = jStr(identity["PlayerTitleID"])?.lowercased() {
+            loadout.titleText = catalogs.titlesText[titleId] ?? catalogs.titles[titleId]
+        }
+        loadout.accountLevel = jInt(identity["AccountLevel"]) ?? 0
+        loadout.hideAccountLevel = jBool(identity["HideAccountLevel"])
+        if let borderId = jStr(identity["PreferredLevelBorderID"])?.lowercased() {
+            loadout.levelBorderIcon = catalogs.levelBorders[borderId]
+        }
+
+        var sprayIcons: [String?] = []
+        for spray in jArr(root["Sprays"]) {
+            let sprayId = (jStr(spray["SprayID"]) ?? "").lowercased()
+            sprayIcons.append(catalogs.sprays[sprayId]?.icon)
+        }
+        while sprayIcons.count < 4 { sprayIcons.append(nil) }
+        loadout.sprayIcons = Array(sprayIcons.prefix(4))
+
+        loadout.guns = jArr(root["Guns"]).map { gun in
+            let weaponId = (jStr(gun["ID"]) ?? "").lowercased()
+            let levelId = (jStr(gun["SkinLevelID"]) ?? "").lowercased()
+            let skinId = (jStr(gun["SkinID"]) ?? "").lowercased()
+            let charmId = (jStr(gun["CharmID"]) ?? "").lowercased()
+            let skinName = catalogs.skinLevels[levelId]?.name
+                ?? catalogs.catalog.first(where: { $0.uuid.lowercased() == skinId })?.displayName
+                ?? "Standar"
+            let skinIcon = catalogs.skinLevels[levelId]?.icon
+                ?? catalogs.catalog.first(where: { $0.uuid.lowercased() == skinId })?.displayIcon
+            return LoadoutGun(
+                id: weaponId,
+                weaponName: catalogs.weaponsById[weaponId] ?? "Senjata",
+                skinName: skinName,
+                skinIconUrl: skinIcon,
+                buddyIconUrl: charmId.isEmpty ? nil : catalogs.buddies[charmId]?.icon
+            )
+        }
+        return loadout
+    }
+
+    // MARK: Progression (Battle Pass + misi)
+
+    static func fetchProgression(session: Session) async throws -> ProgressionInfo {
+        let catalogs = try await CatalogCache.shared.get()
+        let headers = riotHeaders(session, clientVersion: catalogs.clientVersion)
+
+        // Season aktif dari content-service.
+        var activeSeasonId: String?
+        var activeSeasonName = ""
+        if let data = try? await request(
+            "\(sharedBase(session.region))/content-service/v3/content",
+            headers: headers
+        ), let root = jsonRoot(data) {
+            for season in jArr(root["Seasons"]) where jBool(season["IsActive"]) {
+                let type = (jStr(season["Type"]) ?? "").lowercased()
+                if type == "season" {
+                    activeSeasonId = jStr(season["ID"])?.lowercased()
+                    activeSeasonName = jStr(season["Name"]) ?? ""
+                }
+            }
+        }
+        if activeSeasonName.isEmpty, let activeSeasonId {
+            activeSeasonName = catalogs.seasonsById[activeSeasonId] ?? ""
+        }
+
+        let data = try await request(
+            "\(pdBase(session.region))/contracts/v1/contracts/\(session.puuid)",
+            headers: headers
+        )
+        guard let root = jsonRoot(data) else {
+            throw APIError.message("Data progression tidak terbaca.")
+        }
+
+        var info = ProgressionInfo()
+        info.seasonName = activeSeasonName
+
+        // Battle Pass musim aktif.
+        if let activeSeasonId, let def = catalogs.bpContractsBySeason[activeSeasonId] {
+            let playerContract = jArr(root["Contracts"]).first { (jStr($0["ID"]) ?? "").lowercased() == def.uuid }
+            let progression = jDict(playerContract?["ContractProgression"])
+            let costs = def.flatLevels.map { $0.xp }
+            let completed = min(max(jInt(progression["Level"]) ?? 0, 0), costs.count)
+            let xpInto = jInt(progression["XP"]) ?? 0
+            info.totalLevels = costs.count
+            info.level = min(completed + 1, max(costs.count, 1))
+            info.xpIntoLevel = xpInto
+            info.xpForLevel = completed < costs.count ? max(costs[completed], 1) : 1
+            info.totalXp = costs.prefix(completed).reduce(0, +) + xpInto
+
+            // Semua bab + reward-nya (bab saat ini ditandai info.chapter).
+            var levelCursor = 0
+            info.chapter = def.chapters.count
+            var chapterFound = false
+            for (chapterIndex, chapter) in def.chapters.enumerated() {
+                let chapterStart = levelCursor
+                let chapterEnd = levelCursor + chapter.levels.count
+                if !chapterFound, completed < chapterEnd {
+                    info.chapter = chapterIndex + 1
+                    chapterFound = true
+                }
+                let premium: [BPReward] = chapter.levels.enumerated().map { idx, level in
+                    let globalIndex = chapterStart + idx
+                    return BPReward(
+                        id: "prem-\(globalIndex)",
+                        level: globalIndex + 1,
+                        name: rewardName(level.reward, catalogs: catalogs),
+                        iconUrl: rewardIcon(level.reward, catalogs: catalogs),
+                        isPremium: true,
+                        unlocked: globalIndex < completed
+                    )
+                }
+                let freeCount = max(chapter.freeRewards.count, 1)
+                let free: [BPReward] = chapter.freeRewards.enumerated().map { idx, reward in
+                    // Reward gratis terbuka bertahap di dalam bab (perkiraan proporsional).
+                    let threshold = chapterStart + Int(ceil(Double(idx + 1) / Double(freeCount) * Double(chapter.levels.count)))
+                    return BPReward(
+                        id: "free-\(chapterIndex)-\(idx)",
+                        level: threshold,
+                        name: rewardName(reward, catalogs: catalogs),
+                        iconUrl: rewardIcon(reward, catalogs: catalogs),
+                        isPremium: false,
+                        unlocked: completed >= threshold
+                    )
+                }
+                info.chapters.append(BPChapterRewards(index: chapterIndex + 1, isEpilogue: chapter.isEpilogue, premium: premium, free: free))
+                levelCursor = chapterEnd
+            }
+        }
+
+        // Misi aktif.
+        info.missions = jArr(root["Missions"]).compactMap { mission in
+            let id = (jStr(mission["ID"]) ?? "").lowercased()
+            guard let def = catalogs.missionsById[id] else { return nil }
+            let objectives = jDict(mission["Objectives"])
+            let progress = objectives.values.compactMap { jInt($0) }.reduce(0, +)
+            return MissionInfo(
+                id: id,
+                title: def.title,
+                xp: def.xp,
+                progress: min(progress, def.goal),
+                goal: def.goal,
+                isWeekly: def.isWeekly,
+                complete: jBool(mission["Complete"])
+            )
+        }
+        .sorted { a, b in
+            if a.complete != b.complete { return !a.complete }
+            if a.isWeekly != b.isWeekly { return !a.isWeekly }
+            return a.title < b.title
+        }
+        return info
+    }
+
+    private static func rewardName(_ reward: BPRewardDef, catalogs: Catalogs) -> String {
+        let id = reward.uuid.lowercased()
+        switch reward.type {
+        case "EquippableSkinLevel": return catalogs.skinLevels[id]?.name ?? "Skin"
+        case "EquippableCharmLevel": return catalogs.buddyLevels[id]?.name ?? "Buddy"
+        case "PlayerCard": return catalogs.cards[id]?.name ?? "Kartu Pemain"
+        case "Spray": return catalogs.sprays[id]?.name ?? "Spray"
+        case "Title": return catalogs.titlesText[id] ?? catalogs.titles[id] ?? "Titel"
+        case "Currency":
+            let name = catalogs.currencyNames[id] ?? "Mata uang"
+            return reward.amount > 1 ? "\(name) ×\(reward.amount)" : name
+        default: return reward.type
+        }
+    }
+
+    private static func rewardIcon(_ reward: BPRewardDef, catalogs: Catalogs) -> String? {
+        let id = reward.uuid.lowercased()
+        switch reward.type {
+        case "EquippableSkinLevel": return catalogs.skinLevels[id]?.icon
+        case "EquippableCharmLevel": return catalogs.buddyLevels[id]?.icon
+        case "PlayerCard": return catalogs.cards[id]?.smallArt ?? catalogs.cards[id]?.wideArt
+        case "Spray": return catalogs.sprays[id]?.icon
+        case "Currency": return catalogs.currencyIcons[id]
+        default: return nil
+        }
+    }
+
+    // MARK: Pengaturan pemain (mouse & crosshair, read-only)
+
+    static func fetchPlayerSettings(session: Session) async throws -> PlayerSettingsInfo {
+        let catalogs = try await CatalogCache.shared.get()
+        // Endpoint terverifikasi (ValLib/valdocs): respons {"data": "<base64>"}
+        // berisi JSON yang dikompresi raw deflate (zlib wbits -15).
+        let data = try await request(
+            "https://playerpreferences.riotgames.com/playerPref/v3/getPreference/Ares.PlayerSettings",
+            headers: riotHeaders(session, clientVersion: catalogs.clientVersion)
+        )
+        guard let root = jsonRoot(data), let encoded = jStr(root["data"]),
+              let compressed = Data(base64Encoded: encoded),
+              let decompressed = Self.inflateRawDeflate(compressed),
+              let settingsRoot = (try? JSONSerialization.jsonObject(with: decompressed)) as? [String: Any] else {
+            throw APIError.message("Pengaturan pemain tidak terbaca.")
+        }
+        return parsePlayerSettings(settingsRoot)
+    }
+
+    /// Dekompresi raw DEFLATE (RFC 1951) memakai Compression framework.
+    /// COMPRESSION_ZLIB di Apple bekerja pada stream deflate mentah;
+    /// bila data ternyata berheader zlib (0x78), header 2 byte dibuang dulu.
+    private static func inflateRawDeflate(_ data: Data) -> Data? {
+        func attempt(_ input: Data) -> Data? {
+            var output = Data()
+            let bufferSize = 64 * 1024
+            var buffer = [UInt8](repeating: 0, count: bufferSize)
+            var stream = compression_stream(dst_ptr: &buffer, dst_size: bufferSize, src_ptr: nil, src_size: 0, state: nil)
+            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+                return nil
+            }
+            defer { compression_stream_destroy(&stream) }
+            return input.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Data? in
+                guard let base = raw.baseAddress else { return nil }
+                stream.src_ptr = base.assumingMemoryBound(to: UInt8.self)
+                stream.src_size = input.count
+                var status: compression_status = COMPRESSION_STATUS_OK
+                while status == COMPRESSION_STATUS_OK {
+                    stream.dst_ptr = &buffer
+                    stream.dst_size = bufferSize
+                    status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                    let produced = bufferSize - stream.dst_size
+                    if produced > 0 { output.append(buffer, count: produced) }
+                    if status == COMPRESSION_STATUS_ERROR { return nil }
+                    if status == COMPRESSION_STATUS_END { break }
+                    if produced == 0 && stream.src_size == 0 { break }
+                }
+                return output.isEmpty ? nil : output
+            }
+        }
+        if let out = attempt(data) { return out }
+        if data.count > 2, data[0] == 0x78 {
+            return attempt(data.dropFirst(2))
+        }
+        return nil
+    }
+
+    private static func parsePlayerSettings(_ root: [String: Any]) -> PlayerSettingsInfo {
+        var info = PlayerSettingsInfo()
+
+        // floatSettings: [{settingEnum: "EAresFloatSettingName::MouseSensitivity", value: 0.496}]
+        for entry in jArr(root["floatSettings"]) {
+            let name = jStr(entry["settingEnum"]) ?? ""
+            let value = (entry["value"] as? NSNumber)?.doubleValue
+            if name.contains("MouseSensitivity"), !name.contains("Scoped"), !name.contains("ADS") {
+                info.mouseSensitivity = value
+            } else if name.contains("ScopedSensitivityMultiplier") || name.contains("ScopeSensitivityMultiplier") {
+                info.scopedMultiplier = value
+            } else if name.contains("ADSSensitivityMultiplier") || name.contains("AimDownSightsSensitivityMultiplier") {
+                info.adsMultiplier = value
+            }
+        }
+
+        // stringSettings: profil crosshair di "SavedCrosshairProfileData"
+        // sebagai JSON string {"currentProfile":N,"profiles":[...]}.
+        for entry in jArr(root["stringSettings"]) {
+            let name = jStr(entry["settingEnum"]) ?? ""
+            guard name.contains("SavedCrosshairProfileData") else { continue }
+            guard let raw = jStr(entry["value"]),
+                  let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) else { continue }
+            let profiles = parseCrosshairProfiles(parsed)
+            if !profiles.isEmpty { info.crosshairs = profiles }
+        }
+        return info
+    }
+
+    private static func parseCrosshairProfiles(_ parsed: Any) -> [CrosshairProfile] {
+        var profilesRaw: [[String: Any]] = []
+        var activeIndex = 0
+        if let arr = parsed as? [Any] {
+            profilesRaw = arr.compactMap { $0 as? [String: Any] }
+        } else if let dict = parsed as? [String: Any] {
+            profilesRaw = jArr(dict["profiles"])
+            activeIndex = jInt(dict["currentProfile"]) ?? jInt(dict["activeProfileIndex"]) ?? 0
+        }
+
+        return profilesRaw.enumerated().map { idx, raw in
+            let primary = jDict(raw["primary"])
+            let useCustom = (primary["bUseCustomColor"] as? NSNumber)?.boolValue ?? false
+            let color = jDict(useCustom ? primary["colorCustom"] : primary["color"])
+            let inner = jDict(primary["innerLines"])
+            let outer = jDict(primary["outerLines"])
+
+            func num(_ dict: [String: Any], _ keys: [String], _ fallback: Double) -> Double {
+                for k in keys {
+                    if let v = (dict[k] as? NSNumber)?.doubleValue { return v }
+                }
+                return fallback
+            }
+            func flag(_ dict: [String: Any], _ keys: [String], _ fallback: Bool) -> Bool {
+                for k in keys {
+                    if let v = dict[k] as? NSNumber { return v.boolValue }
+                }
+                return fallback
+            }
+
+            let r = num(color, ["r", "red"], 255)
+            let g = num(color, ["g", "green"], 255)
+            let b = num(color, ["b", "blue"], 255)
+            let hex = String(format: "%02X%02X%02X", Int(r), Int(g), Int(b))
+
+            var profile = CrosshairProfile(
+                id: idx,
+                name: jStr(raw["profileName"]) ?? "Profil \(idx + 1)",
+                isActive: idx == activeIndex,
+                colorHex: hex,
+                outlines: flag(primary, ["bHasOutline"], false),
+                outlineOpacity: num(primary, ["outlineOpacity"], 1),
+                outlineThickness: num(primary, ["outlineThickness"], 1),
+                centerDot: flag(primary, ["bDisplayCenterDot"], false),
+                centerDotOpacity: num(primary, ["centerDotOpacity"], 1),
+                centerDotThickness: num(primary, ["centerDotSize"], 1),
+                innerShow: flag(inner, ["bShowLines"], true),
+                innerOpacity: num(inner, ["opacity"], 1),
+                innerLength: num(inner, ["lineLength"], 4),
+                innerThickness: num(inner, ["lineThickness"], 2),
+                innerOffset: num(inner, ["lineOffset"], 0),
+                outerShow: flag(outer, ["bShowLines"], false),
+                outerOpacity: num(outer, ["opacity"], 0),
+                outerLength: num(outer, ["lineLength"], 0),
+                outerThickness: num(outer, ["lineThickness"], 0),
+                outerOffset: num(outer, ["lineOffset"], 0),
+                code: ""
+            )
+            profile.code = crosshairCode(profile)
+            return profile
+        }
+    }
+
+    /// Bangun kode crosshair Valorant (format import in-game) dari profil.
+    private static func crosshairCode(_ p: CrosshairProfile) -> String {
+        let colorIndex: [String: Int] = [
+            "FFFFFF": 0, "00FF00": 1, "7FFF00": 2, "ADFF2F": 3,
+            "FFFF00": 4, "00FFFF": 5, "FF00FF": 6, "FF0000": 7,
+        ]
+        var parts = ["0", "P"]
+        if let idx = colorIndex[p.colorHex.uppercased()] {
+            parts += ["c", "\(idx)"]
+        } else {
+            parts += ["c", "8", "u", p.colorHex.uppercased()]
+        }
+        parts += ["o", p.outlines ? "1" : "0"]
+        if p.outlines {
+            parts += ["d", "1", "z", fmtCodeNum(p.outlineThickness)]
+        }
+        parts += ["f", "0"]
+        if p.centerDot {
+            parts += ["d", "1", "z", fmtCodeNum(p.centerDotThickness), "a", fmtCodeNum(p.centerDotOpacity)]
+        } else {
+            parts += ["d", "0"]
+        }
+        if p.innerShow {
+            parts += ["0b", "1", "0t", fmtCodeNum(p.innerThickness), "0l", fmtCodeNum(p.innerLength), "0o", fmtCodeNum(p.innerOffset), "0a", fmtCodeNum(p.innerOpacity), "0f", "0"]
+        } else {
+            parts += ["0b", "0"]
+        }
+        if p.outerShow {
+            parts += ["1b", "1", "1t", fmtCodeNum(p.outerThickness), "1l", fmtCodeNum(p.outerLength), "1o", fmtCodeNum(p.outerOffset), "1a", fmtCodeNum(p.outerOpacity), "1f", "0"]
+        } else {
+            parts += ["1b", "0"]
+        }
+        return parts.joined(separator: ";")
+    }
+
+    private static func fmtCodeNum(_ v: Double) -> String {
+        if v == v.rounded() { return "\(Int(v))" }
+        return String(format: "%.3f", v).replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
+    }
+
     // MARK: Katalog loader
 
     static func loadCatalogs() async throws -> Catalogs {
@@ -512,6 +1082,11 @@ enum RiotAPI {
         async let versionData = try? request("https://valorant-api.com/v1/version")
         async let tiersData = try? request("https://valorant-api.com/v1/contenttiers")
         async let compData = try? request("https://valorant-api.com/v1/competitivetiers")
+        async let currenciesData = try? request("https://valorant-api.com/v1/currencies")
+        async let bordersData = try? request("https://valorant-api.com/v1/levelborders")
+        async let contractsData = try? request("https://valorant-api.com/v1/contracts")
+        async let missionsData = try? request("https://valorant-api.com/v1/missions?language=all")
+        async let seasonsData = try? request("https://valorant-api.com/v1/seasons")
 
         let decoder = JSONDecoder()
 
@@ -523,7 +1098,7 @@ enum RiotAPI {
             catalogs.skinLevelOrder.append(id)
         }
 
-        // Content tiers (label + warna badge katalog)
+        // Content tiers (label katalog)
         var tierByUuid: [String: (label: String, color: String)] = [:]
         if let data = await tiersData,
            let tiers = try? decoder.decode(VA<[VAContentTier]>.self, from: data) {
@@ -533,26 +1108,96 @@ enum RiotAPI {
             }
         }
 
-        // Weapons → peta level→senjata + katalog pencarian
+        // Seasons (nama episode untuk chip + BP)
+        if let data = await seasonsData,
+           let seasons = try? decoder.decode(VA<[VASeason]>.self, from: data) {
+            for s in seasons.data {
+                catalogs.seasonsById[s.uuid.lowercased()] = s.displayName ?? ""
+            }
+        }
+
+        // Contracts: definisi Battle Pass + set di luar rotasi + episode per skin.
+        if let data = await contractsData,
+           let contracts = try? decoder.decode(VA<[VAContract]>.self, from: data) {
+            for contract in contracts.data {
+                guard let content = contract.content else { continue }
+                let isSeason = content.relationType == "Season"
+                let seasonId = content.relationUuid?.lowercased() ?? ""
+                let seasonName = isSeason ? catalogs.seasonsById[seasonId] : nil
+                var chapters: [BPChapterDef] = []
+                for chapter in content.chapters ?? [] {
+                    var levelDefs: [BPLevelDef] = []
+                    for level in chapter.levels ?? [] {
+                        guard let reward = level.reward else { continue }
+                        let def = BPRewardDef(type: reward.type, uuid: reward.uuid, amount: reward.amount ?? 1)
+                        levelDefs.append(BPLevelDef(reward: def, xp: level.xp ?? 0))
+                        if reward.type == "EquippableSkinLevel" {
+                            catalogs.outOfRotationLevelIds.insert(reward.uuid.lowercased())
+                            if let seasonName { catalogs.episodeByLevelId[reward.uuid.lowercased()] = seasonName }
+                        }
+                    }
+                    let free = (chapter.freeRewards ?? []).map {
+                        BPRewardDef(type: $0.type, uuid: $0.uuid, amount: $0.amount ?? 1)
+                    }
+                    for reward in free where reward.type == "EquippableSkinLevel" {
+                        catalogs.outOfRotationLevelIds.insert(reward.uuid.lowercased())
+                        if let seasonName { catalogs.episodeByLevelId[reward.uuid.lowercased()] = seasonName }
+                    }
+                    chapters.append(BPChapterDef(isEpilogue: chapter.isEpilogue ?? false, levels: levelDefs, freeRewards: free))
+                }
+                if isSeason, !seasonId.isEmpty {
+                    catalogs.bpContractsBySeason[seasonId] = BPContractDef(uuid: contract.uuid.lowercased(), seasonId: seasonId, chapters: chapters)
+                }
+            }
+        }
+
+        // Misi
+        if let data = await missionsData,
+           let missions = try? decoder.decode(VA<[VAMission]>.self, from: data) {
+            for m in missions.data {
+                let title = m.title ?? m.displayName ?? "Misi"
+                catalogs.missionsById[m.uuid.lowercased()] = MissionDef(
+                    title: title,
+                    xp: m.xpGrant ?? 0,
+                    goal: max(m.progressToComplete ?? 1, 1),
+                    isWeekly: (m.type ?? "").contains("Weekly")
+                )
+            }
+        }
+
+        // Weapons → peta level→senjata + katalog pencarian (level, chroma, video)
         if let data = await weaponsData,
            let weapons = try? decoder.decode(VA<[VAWeapon]>.self, from: data) {
             for weapon in weapons.data {
                 let weaponName = weapon.displayName ?? "Senjata"
+                catalogs.weaponsById[weapon.uuid.lowercased()] = weaponName
                 for skin in weapon.skins ?? [] {
-                    let levelIds = (skin.levels ?? []).map { $0.uuid.lowercased() }
-                    for lid in levelIds { catalogs.levelWeapon[lid] = weaponName }
-                    if let icon = skin.displayIcon {
-                        let tier = skin.contentTierUuid.flatMap { tierByUuid[$0.lowercased()] }
-                        catalogs.catalog.append(CatalogItem(
-                            uuid: skin.uuid,
-                            displayName: skin.displayName ?? "Skin",
-                            displayIcon: icon,
-                            weapon: weaponName,
-                            tierLabel: tier?.label,
-                            tierColorHex: tier?.color,
-                            levelIds: levelIds
-                        ))
+                    let levelInfos: [SkinLevelInfo] = (skin.levels ?? []).map {
+                        SkinLevelInfo(uuid: $0.uuid, displayName: $0.displayName ?? skin.displayName ?? "Skin", displayIcon: $0.displayIcon, streamedVideo: $0.streamedVideo)
                     }
+                    let levelIds = levelInfos.map { $0.uuid.lowercased() }
+                    for lid in levelIds { catalogs.levelWeapon[lid] = weaponName }
+                    guard let icon = skin.displayIcon else { continue }
+                    let tier = skin.contentTierUuid.flatMap { tierByUuid[$0.lowercased()] }
+                    let firstLevel = levelIds.first ?? ""
+                    let item = CatalogItem(
+                        uuid: skin.uuid,
+                        displayName: skin.displayName ?? "Skin",
+                        displayIcon: icon,
+                        weapon: weaponName,
+                        tierLabel: tier?.label,
+                        tierColorHex: tier?.color,
+                        levelIds: levelIds,
+                        levels: levelInfos,
+                        chromas: (skin.chromas ?? []).map {
+                            SkinChromaInfo(uuid: $0.uuid, displayName: $0.displayName ?? "", displayIcon: $0.displayIcon, fullRender: $0.fullRender, swatch: $0.swatch, streamedVideo: $0.streamedVideo)
+                        },
+                        episodeName: catalogs.episodeByLevelId[firstLevel],
+                        inRotation: !catalogs.outOfRotationLevelIds.contains(firstLevel) && tier != nil,
+                        estimatedPriceVp: estimatedPrice(forTierLabel: tier?.label, weapon: weaponName)
+                    )
+                    catalogs.catalog.append(item)
+                    for lid in levelIds { catalogs.itemByLevelId[lid] = item }
                 }
             }
             catalogs.catalog.sort { $0.displayName < $1.displayName }
@@ -568,7 +1213,9 @@ enum RiotAPI {
         if let data = await spraysData,
            let sprays = try? decoder.decode(VA<[VASpray]>.self, from: data) {
             for s in sprays.data {
-                catalogs.sprays[s.uuid.lowercased()] = SkinInfo(name: s.displayName, icon: s.fullTransparentIcon ?? s.displayIcon)
+                let id = s.uuid.lowercased()
+                catalogs.sprays[id] = SkinInfo(name: s.displayName, icon: s.fullTransparentIcon ?? s.displayIcon)
+                catalogs.sprayArts[id] = [s.fullTransparentIcon, s.displayIcon, s.fullIcon].compactMap { $0 }
             }
         }
 
@@ -582,7 +1229,11 @@ enum RiotAPI {
         if let data = await buddiesData,
            let buddies = try? decoder.decode(VA<[VABuddy]>.self, from: data) {
             for b in buddies.data {
-                catalogs.buddies[b.uuid.lowercased()] = SkinInfo(name: b.displayName, icon: b.displayIcon)
+                let info = SkinInfo(name: b.displayName, icon: b.displayIcon)
+                catalogs.buddies[b.uuid.lowercased()] = info
+                for level in b.levels ?? [] {
+                    catalogs.buddyLevels[level.uuid.lowercased()] = SkinInfo(name: level.displayName ?? b.displayName, icon: level.displayIcon ?? b.displayIcon)
+                }
             }
         }
 
@@ -591,6 +1242,28 @@ enum RiotAPI {
             for t in titles.data {
                 if let name = t.displayName {
                     catalogs.titles[t.uuid.lowercased()] = name
+                }
+                if let text = t.titleText {
+                    catalogs.titlesText[t.uuid.lowercased()] = text
+                }
+            }
+        }
+
+        if let data = await currenciesData,
+           let currencies = try? decoder.decode(VA<[VACurrency]>.self, from: data) {
+            for c in currencies.data {
+                if let icon = c.displayIcon {
+                    catalogs.currencyIcons[c.uuid.lowercased()] = icon
+                }
+                catalogs.currencyNames[c.uuid.lowercased()] = c.displayName ?? "Mata uang"
+            }
+        }
+
+        if let data = await bordersData,
+           let borders = try? decoder.decode(VA<[VALevelBorder]>.self, from: data) {
+            for b in borders.data {
+                if let icon = b.smallPlayerCardAppearance {
+                    catalogs.levelBorders[b.uuid.lowercased()] = icon
                 }
             }
         }
@@ -635,11 +1308,6 @@ private struct GeoResponse: Decodable {
     let affinities: Affinities?
 }
 
-private struct LoadoutResponse: Decodable {
-    struct Identity: Decodable { let PlayerCardID: String? }
-    let Identity: Identity?
-}
-
 private struct MMRResponse: Decodable {
     struct Update: Decodable {
         let TierAfterUpdate: Int?
@@ -666,9 +1334,11 @@ private struct VASkinLevel: Decodable {
     let uuid: String
     let displayName: String?
     let displayIcon: String?
+    let streamedVideo: String?
 }
 
 private struct VAWeapon: Decodable {
+    let uuid: String
     let displayName: String?
     let skins: [VAWeaponSkin]?
 }
@@ -678,11 +1348,17 @@ private struct VAWeaponSkin: Decodable {
     let displayName: String?
     let displayIcon: String?
     let contentTierUuid: String?
-    let levels: [VASkinLevelRef]?
+    let levels: [VASkinLevel]?
+    let chromas: [VAChroma]?
 }
 
-private struct VASkinLevelRef: Decodable {
+private struct VAChroma: Decodable {
     let uuid: String
+    let displayName: String?
+    let displayIcon: String?
+    let fullRender: String?
+    let swatch: String?
+    let streamedVideo: String?
 }
 
 private struct VABundle: Decodable {
@@ -695,6 +1371,7 @@ private struct VASpray: Decodable {
     let uuid: String
     let displayName: String
     let displayIcon: String?
+    let fullIcon: String?
     let fullTransparentIcon: String?
 }
 
@@ -711,11 +1388,19 @@ private struct VABuddy: Decodable {
     let uuid: String
     let displayName: String
     let displayIcon: String?
+    let levels: [VABuddyLevel]?
+}
+
+private struct VABuddyLevel: Decodable {
+    let uuid: String
+    let displayName: String?
+    let displayIcon: String?
 }
 
 private struct VATitle: Decodable {
     let uuid: String
     let displayName: String?
+    let titleText: String?
 }
 
 private struct VAVersion: Decodable {
@@ -737,4 +1422,57 @@ private struct VACompTier: Decodable {
     let tier: Int
     let tierName: String?
     let smallIcon: String?
+}
+
+private struct VACurrency: Decodable {
+    let uuid: String
+    let displayName: String?
+    let displayIcon: String?
+}
+
+private struct VALevelBorder: Decodable {
+    let uuid: String
+    let smallPlayerCardAppearance: String?
+}
+
+private struct VASeason: Decodable {
+    let uuid: String
+    let displayName: String?
+}
+
+private struct VAContract: Decodable {
+    let uuid: String
+    let content: VAContractContent?
+}
+
+private struct VAContractContent: Decodable {
+    let relationType: String?
+    let relationUuid: String?
+    let chapters: [VAContractChapter]?
+}
+
+private struct VAContractChapter: Decodable {
+    let isEpilogue: Bool?
+    let levels: [VAContractLevel]?
+    let freeRewards: [VAContractReward]?
+}
+
+private struct VAContractLevel: Decodable {
+    let reward: VAContractReward?
+    let xp: Int?
+}
+
+private struct VAContractReward: Decodable {
+    let type: String
+    let uuid: String
+    let amount: Int?
+}
+
+private struct VAMission: Decodable {
+    let uuid: String
+    let displayName: String?
+    let title: String?
+    let type: String?
+    let xpGrant: Int?
+    let progressToComplete: Int?
 }

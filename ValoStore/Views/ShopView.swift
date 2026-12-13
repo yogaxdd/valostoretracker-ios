@@ -5,6 +5,7 @@ enum ShopSubTab: String, CaseIterable {
     case bundle = "Bundle"
     case nightmarket = "Night Market"
     case accessory = "Aksesori"
+    case esports = "E-Sports"
 }
 
 struct ShopView: View {
@@ -25,9 +26,10 @@ struct ShopView: View {
                     } else {
                         switch subTab {
                         case .daily: DailyView()
-                        case .bundle: BundleView()
+                        case .bundle: BundleView(esports: false)
                         case .nightmarket: NightMarketView()
                         case .accessory: AccessoryView()
+                        case .esports: BundleView(esports: true)
                         }
                     }
                 }
@@ -40,49 +42,63 @@ struct ShopView: View {
     }
 
     private var subTabHeader: some View {
-        HStack(spacing: 10) {
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
                     ForEach(ShopSubTab.allCases, id: \.self) { tab in
                         Button {
-                            withAnimation(.snappy(duration: 0.35)) { subTab = tab }
+                            withAnimation(.snappy(duration: 0.3)) { subTab = tab }
                         } label: {
-                            HStack(spacing: 5) {
-                                if tab == .nightmarket {
-                                    Image(systemName: "moon.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(Color(hex: "facc15"))
+                            VStack(spacing: 5) {
+                                HStack(spacing: 5) {
+                                    if tab == .nightmarket {
+                                        Image(systemName: "moon.fill")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(Color(hex: "facc15"))
+                                    }
+                                    Text(tab.rawValue)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundColor(subTab == tab ? Palette.accent : Palette.muted)
+                                        .lineLimit(1)
                                 }
-                                Text(tab.rawValue)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(subTab == tab ? Palette.text : Palette.muted)
-                                    .lineLimit(1)
+                                ZStack {
+                                    Capsule()
+                                        .fill(Color.clear)
+                                        .frame(width: 26, height: 3)
+                                    if subTab == tab {
+                                        Capsule()
+                                            .fill(Palette.accent)
+                                            .frame(width: 26, height: 3)
+                                            .matchedGeometryEffect(id: "shopTabUnderline", in: tabNamespace)
+                                    }
+                                }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .glassEffect(
-                                subTab == tab
-                                    ? .regular.tint(Palette.accent.opacity(0.45)).interactive()
-                                    : .identity,
-                                in: .capsule
-                            )
-                            .glassEffectID(tab.rawValue, in: tabNamespace)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 2)
             }
-            Spacer()
+
             if store.result?.mode == "demo" {
                 Text("DEMO")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(.black)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .glassEffect(.regular.tint(Color(hex: "facc15")), in: .capsule)
+                    .background(Color(hex: "facc15"))
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
             }
+
+            ShareLink(item: store.shareText) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(Palette.text)
+                    .frame(width: 34, height: 34)
+            }
+            .buttonStyle(.glass)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 }

@@ -2,8 +2,9 @@ import SwiftUI
 
 struct DailyView: View {
     @EnvironmentObject private var store: AppStore
+    @State private var selectedItem: CatalogItem?
 
-    private let columns = [GridItem(.adaptive(minimum: 340), spacing: 12)]
+    private let columns = [GridItem(.adaptive(minimum: 330), spacing: 12)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -19,8 +20,7 @@ struct DailyView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(hex: "3b1c32"))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .glassEffect(.regular.tint(Color(hex: "3b1c32").opacity(0.7)), in: .rect(cornerRadius: 12))
             }
 
             if let result = store.result {
@@ -29,16 +29,25 @@ struct DailyView: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(result.dailyOffers) { offer in
-                            OfferCardView(
-                                offer: offer,
+                            ShopOfferCard(
+                                name: offer.displayName,
+                                iconUrl: offer.displayIcon,
+                                tier: tierStyle(forLabel: offer.tierLabel, colorHex: offer.tierColorHex),
+                                weapon: offer.weapon,
+                                costVp: offer.costVp,
                                 balanceVp: store.wallet?.vp,
+                                currencyIcon: store.catalogs?.vpIcon,
                                 isWishlisted: store.isWishlisted(offer.displayName),
-                                onToggleWishlist: { store.toggleWishlist(offer.displayName) }
+                                onToggleWishlist: { store.toggleWishlist(offer.displayName) },
+                                onTap: { selectedItem = store.catalogs?.itemByLevelId[offer.skinLevelId] ?? store.catalogByName[offer.displayName] }
                             )
                         }
                     }
                 }
             }
+        }
+        .sheet(item: $selectedItem) { item in
+            SkinDetailView(item: item)
         }
     }
 }

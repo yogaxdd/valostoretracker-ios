@@ -1,18 +1,24 @@
 import SwiftUI
 import WebKit
 
-/// Login Riot asli di dalam aplikasi: halaman login resmi Riot dibuka di
-/// webview, dan begitu Riot redirect ke playvalorant.com dengan token di URL,
-/// URL itu langsung ditangkap dan diteruskan ke aplikasi (tanpa copy-paste).
+/// Login Riot asli di dalam aplikasi — pola yang sama dengan VST:
+/// 1. Halaman login resmi Riot dibuka di webview; JS mencentang "remember me"
+///    otomatis agar cookie sesi berumur panjang.
+/// 2. Begitu redirect pertama (playvalorant.com) tertangkap, webview dimuat ke
+///    authorize kedua (client riot-client) agar cookie terikat ke client reauth.
+/// 3. Cookie diekstrak dan diserahkan ke aplikasi bersama URL token, sehingga
+///    reauth berikutnya bisa murni HTTP tanpa webview.
 struct RiotLoginView: View {
-    var onCapture: (String) -> Void
+    var clearWebDataFirst: Bool = false
+    var onCapture: (String, [StoredCookie]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var isLoading = true
+    @State private var statusText = "Login Riot"
 
     var body: some View {
         ZStack(alignment: .top) {
-            RiotWebView(isLoading: $isLoading) { urlString in
-                onCapture(urlString)
+            RiotWebView(isLoading: $isLoading, statusText: $statusText, clearWebDataFirst: clearWebDataFirst) { urlString, cookies in
+                onCapture(urlString, cookies)
                 dismiss()
             }
             .ignoresSafeArea(edges: .bottom)
@@ -27,7 +33,7 @@ struct RiotLoginView: View {
                 }
                 .buttonStyle(.glass)
                 Spacer()
-                Text("Login Riot")
+                Text(statusText)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(Palette.text)
                     .padding(.horizontal, 14)
@@ -51,20 +57,55 @@ struct RiotLoginView: View {
 
 private struct RiotWebView: UIViewRepresentable {
     @Binding var isLoading: Bool
-    var onCapture: (String) -> Void
+    @Binding var statusText: String
+    var clearWebDataFirst: Bool
+    var onCapture: (String, [StoredCookie]) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(isLoading: $isLoading, onCapture: onCapture)
+        Coordinator(isLoading: $isLoading, statusText: $statusText, onCapture: onCapture)
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        // Centang "remember me" otomatis (cookie sesi berumur panjang).
+        let rememberScript = WKUserScript(
+            source: """
+            (function() {
+              var tries = 0;
+              var timer = setInterval(function() {
+                tries++;
+                var box = document.querySelector('#rememberme') || document.querySelector('input[name="remember"]');
+                if (box) {
+                  if (!box.checked) { box.click(); }
+                  clearInterval(timer);
+                } else if (tries > 40) {
+                  clearInterval(timer);
+                }
+              }, 250);
+            })();
+            """,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        )
+        config.userContentController.addUserScript(rememberScript)
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
-        if let url = URL(string: RiotAPI.loginURL) {
-            webView.load(URLRequest(url: url))
+
+        let load = {
+            if let url = URL(string: RiotAPI.loginURL) {
+                webView.load(URLRequest(url: url))
+            }
+        }
+        if clearWebDataFirst {
+            WKWebsiteDataStore.default().removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast
+            ) { load() }
+        } else {
+            load()
         }
         return webView
     }
@@ -73,11 +114,14 @@ private struct RiotWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         @Binding var isLoading: Bool
-        var onCapture: (String) -> Void
-        private var captured = false
+        @Binding var statusText: String
+        var onCapture: (String, [StoredCookie]) -> Void
+        private var firstTokenUrl: String?
+        private var finished = false
 
-        init(isLoading: Binding<Bool>, onCapture: @escaping (String) -> Void) {
+        init(isLoading: Binding<Bool>, statusText: Binding<String>, onCapture: @escaping (String, [StoredCookie]) -> Void) {
             _isLoading = isLoading
+            _statusText = statusText
             self.onCapture = onCapture
         }
 
@@ -89,40 +133,77 @@ private struct RiotWebView: UIViewRepresentable {
             if let url = navigationAction.request.url {
                 let s = url.absoluteString
                 if s.contains("access_token=") {
-                    if !captured {
-                        captured = true
-                        onCapture(s)
-                    }
                     decisionHandler(.cancel)
+                    handleTokenUrl(s, webView: webView)
+                    return
+                }
+                // Redirect authorize kedua selesai (localhost) — panen cookie.
+                if firstTokenUrl != nil, url.host == "localhost" {
+                    decisionHandler(.cancel)
+                    finish(webView: webView)
                     return
                 }
             }
             decisionHandler(.allow)
         }
 
+        private func handleTokenUrl(_ urlString: String, webView: WKWebView) {
+            if firstTokenUrl == nil {
+                // Token pertama: lanjut authorize kedua agar cookie terikat
+                // ke client riot-client (untuk reauth API).
+                firstTokenUrl = urlString
+                statusText = "Menyiapkan sesi..."
+                isLoading = true
+                if let url = URL(string: RiotAPI.secondAuthorizeURL) {
+                    webView.load(URLRequest(url: url))
+                } else {
+                    finish(webView: webView)
+                }
+            } else {
+                // Token dari authorize kedua — selesai.
+                finish(webView: webView)
+            }
+        }
+
+        private func finish(webView: WKWebView) {
+            guard !finished, let tokenUrl = firstTokenUrl else { return }
+            finished = true
+            Task { @MainActor in
+                // Beri jeda singkat agar Set-Cookie terakhir tertulis.
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                let cookies = await CookieStore.harvestFromWebView()
+                onCapture(tokenUrl, cookies)
+            }
+        }
+
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             isLoading = true
-            // Jaga-jaga: token kadang muncul di URL final setelah redirect.
-            if let s = webView.url?.absoluteString, s.contains("access_token="), !captured {
-                captured = true
-                onCapture(s)
+            if let s = webView.url?.absoluteString, s.contains("access_token=") {
+                handleTokenUrl(s, webView: webView)
             }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isLoading = false
-            if let s = webView.url?.absoluteString, s.contains("access_token="), !captured {
-                captured = true
-                onCapture(s)
+            if let s = webView.url?.absoluteString, s.contains("access_token=") {
+                handleTokenUrl(s, webView: webView)
             }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             isLoading = false
+            // Navigasi localhost memang gagal dimuat (tidak ada server) —
+            // itu tanda authorize kedua selesai.
+            if firstTokenUrl != nil, (error as? URLError)?.code != .cancelled {
+                finish(webView: webView)
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             isLoading = false
+            if firstTokenUrl != nil, (error as? URLError)?.code != .cancelled {
+                finish(webView: webView)
+            }
         }
     }
 }

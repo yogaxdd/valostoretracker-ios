@@ -47,5 +47,13 @@
 		<integer>1</integer>
 		<integer>2</integer>
 	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.yogaxdd.valostoretracker.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 </dict>
 </plist>

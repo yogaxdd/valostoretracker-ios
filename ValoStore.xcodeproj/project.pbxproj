@@ -26,6 +26,10 @@
 		45EDEEEF26A4F1F10A676007 /* RiotLoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F8A01062305A215D39335C /* RiotLoginView.swift */; };
 		31992EE2FE1B52D749EB5575 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B9E0C2AA7B915FD959FBB59 /* Components.swift */; };
 		40A5314BD3D439CB8115CB0F /* RiotSilentReauth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF6AE36AC744EB2D28A9EF8 /* RiotSilentReauth.swift */; };
+		94E4874EEEC5DD2529EF0216 /* CookieStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 526874E9504DB5C9636B35C5 /* CookieStore.swift */; };
+		C68488800AA0834E9D053219 /* BackgroundRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 942B8F8CA2DFD2962E28B804 /* BackgroundRefresh.swift */; };
+		1B9F3113269CCECBB95838B0 /* SkinDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18004200602CF1DB07FB1F26 /* SkinDetailView.swift */; };
+		A137601F6ED648C63215EA0C /* ProgressionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 924E890A32E1368DD95C4FA8 /* ProgressionView.swift */; };
 		592CDCCCD953CECD4D2BDF81 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ED46A557D3FE54A16441152A /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -50,6 +54,10 @@
 		F0F8A01062305A215D39335C /* RiotLoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiotLoginView.swift; sourceTree = "<group>"; };
 		1B9E0C2AA7B915FD959FBB59 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		9CF6AE36AC744EB2D28A9EF8 /* RiotSilentReauth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiotSilentReauth.swift; sourceTree = "<group>"; };
+		526874E9504DB5C9636B35C5 /* CookieStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookieStore.swift; sourceTree = "<group>"; };
+		942B8F8CA2DFD2962E28B804 /* BackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRefresh.swift; sourceTree = "<group>"; };
+		18004200602CF1DB07FB1F26 /* SkinDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinDetailView.swift; sourceTree = "<group>"; };
+		924E890A32E1368DD95C4FA8 /* ProgressionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressionView.swift; sourceTree = "<group>"; };
 		ED46A557D3FE54A16441152A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F264DD64F1897630F4A98E94 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -116,6 +124,8 @@
 			children = (
 				175D9C00C11AA0132C4587AE /* RiotAPI.swift */,
 				8202FC452683EE89F04C196F /* KeychainStore.swift */,
+				942B8F8CA2DFD2962E28B804 /* BackgroundRefresh.swift */,
+				526874E9504DB5C9636B35C5 /* CookieStore.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -145,6 +155,8 @@
 				F0F8A01062305A215D39335C /* RiotLoginView.swift */,
 				1B9E0C2AA7B915FD959FBB59 /* Components.swift */,
 				9CF6AE36AC744EB2D28A9EF8 /* RiotSilentReauth.swift */,
+				924E890A32E1368DD95C4FA8 /* ProgressionView.swift */,
+				18004200602CF1DB07FB1F26 /* SkinDetailView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -236,6 +248,10 @@
 				45EDEEEF26A4F1F10A676007 /* RiotLoginView.swift in Sources */,
 				31992EE2FE1B52D749EB5575 /* Components.swift in Sources */,
 				40A5314BD3D439CB8115CB0F /* RiotSilentReauth.swift in Sources */,
+				94E4874EEEC5DD2529EF0216 /* CookieStore.swift in Sources */,
+				C68488800AA0834E9D053219 /* BackgroundRefresh.swift in Sources */,
+				1B9F3113269CCECBB95838B0 /* SkinDetailView.swift in Sources */,
+				A137601F6ED648C63215EA0C /* ProgressionView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -367,7 +383,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -380,7 +396,7 @@
 									"$(inherited)",
 									"@executable_path/Frameworks",
 								);
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yogaxdd.valostoretracker;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMBED_LIBRARIES_WITH_INSTALL = YES;
@@ -396,7 +412,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -409,7 +425,7 @@
 									"$(inherited)",
 									"@executable_path/Frameworks",
 								);
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yogaxdd.valostoretracker;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMBED_LIBRARIES_WITH_INSTALL = YES;
