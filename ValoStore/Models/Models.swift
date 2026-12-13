@@ -85,12 +85,17 @@ struct StorefrontResult: Equatable {
     var dailyOffers: [DailyOffer]
     var featuredBundle: FeaturedBundle?
     var bonusStore: [BonusOffer]
+    var bonusRemainingSeconds: Int = 0
     var accessoryStore: [AccessoryOffer]
     var accessoryRemainingSeconds: Int
     var fetchedAt: Date
 
     var dailyEnd: Date { fetchedAt.addingTimeInterval(TimeInterval(remainingSeconds)) }
     var accessoryEnd: Date { fetchedAt.addingTimeInterval(TimeInterval(accessoryRemainingSeconds)) }
+    var bonusEnd: Date? {
+        guard !bonusStore.isEmpty, bonusRemainingSeconds > 0 else { return nil }
+        return fetchedAt.addingTimeInterval(TimeInterval(bonusRemainingSeconds))
+    }
     var bundleEnd: Date? {
         guard let b = featuredBundle else { return nil }
         return fetchedAt.addingTimeInterval(TimeInterval(b.remainingSeconds))

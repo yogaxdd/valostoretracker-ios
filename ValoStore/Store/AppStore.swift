@@ -83,21 +83,37 @@ final class AppStore: ObservableObject {
     private func refreshLive(session: Session, fallbackToDemo: Bool) async {
         isLoading = true
         defer { isLoading = false }
+
+        // Toko diambil duluan, tapi kegagalannya tidak menghalangi saldo/profil.
+        var storeError: Error?
         do {
             let store = try await RiotAPI.fetchStorefront(session: session)
             result = store
             errorMessage = nil
             recordHistory(store: store, region: session.region)
-            wallet = try? await RiotAPI.fetchWallet(session: session)
-            profile = await RiotAPI.fetchProfile(session: session)
-            ownedLevelIds = (try? await RiotAPI.fetchOwnedLevelIds(session: session)) ?? ownedLevelIds
             notifyWishlistIfNeeded()
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            storeError = error
+        }
+
+        // Saldo, profil, dan koleksi jalan mandiri.
+        wallet = try? await RiotAPI.fetchWallet(session: session)
+        profile = await RiotAPI.fetchProfile(session: session)
+        ownedLevelIds = (try? await RiotAPI.fetchOwnedLevelIds(session: session)) ?? ownedLevelIds
+
+        if let storeError {
+            if Self.isCancellation(storeError) { return }
+            errorMessage = (storeError as? LocalizedError)?.errorDescription ?? storeError.localizedDescription
             if fallbackToDemo {
                 await loadDemo(keepError: true)
             }
         }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return false
     }
 
     private func loadDemo(keepError: Bool = false) async {
@@ -107,6 +123,7 @@ final class AppStore: ObservableObject {
             result = try await RiotAPI.fetchDemo()
             if !keepError { errorMessage = nil }
         } catch {
+            if Self.isCancellation(error) { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -134,6 +151,7 @@ final class AppStore: ObservableObject {
             errorMessage = nil
             await refreshLive(session: s, fallbackToDemo: false)
         } catch {
+            if Self.isCancellation(error) { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }

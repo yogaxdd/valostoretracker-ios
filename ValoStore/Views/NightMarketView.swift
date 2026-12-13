@@ -8,10 +8,10 @@ struct NightMarketView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                SectionHeader(title: "Night Market")
-                Spacer()
-                if let offers = store.result?.bonusStore, !offers.isEmpty, revealed.count < offers.count {
+            SectionHeader(title: "Night Market", end: store.result?.bonusEnd, showDays: true)
+            if let offers = store.result?.bonusStore, !offers.isEmpty, revealed.count < offers.count {
+                HStack {
+                    Spacer()
                     Button("Buka semua") {
                         withAnimation(.snappy(duration: 0.4)) {
                             revealed = Set(offers.map { $0.offerId })

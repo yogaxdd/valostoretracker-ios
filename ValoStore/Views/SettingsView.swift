@@ -3,6 +3,10 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
 
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -103,7 +107,7 @@ struct SettingsView: View {
                 Text("Tentang")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(Palette.text)
-                Text("ValoStore Tracker 1.0.0 — penampil toko harian Valorant untuk akunmu sendiri.")
+                Text("ValoStore Tracker \(appVersion) — penampil toko harian Valorant untuk akunmu sendiri.")
                     .font(.system(size: 12))
                     .foregroundColor(Palette.muted)
                 Text("Data skin dari valorant-api.com. Aplikasi fan-made, tidak berafiliasi dengan Riot Games.")
