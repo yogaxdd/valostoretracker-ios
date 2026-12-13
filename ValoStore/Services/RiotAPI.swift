@@ -166,6 +166,21 @@ enum RiotAPI {
 
     // MARK: Auth (dari URL redirect)
 
+    /// Baca klaim exp dari access token (JWT) tanpa verifikasi —
+    /// cukup untuk tahu kapan token harus diperbarui via reauth.
+    static func tokenExpiry(_ accessToken: String) -> Date? {
+        let parts = accessToken.split(separator: ".")
+        guard parts.count >= 2 else { return nil }
+        var payload = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while payload.count % 4 != 0 { payload += "=" }
+        guard let data = Data(base64Encoded: payload),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let exp = (obj["exp"] as? NSNumber)?.doubleValue else { return nil }
+        return Date(timeIntervalSince1970: exp)
+    }
+
     static func authenticate(redirectUrl: String) async throws -> Session {
         let (accessToken, idToken) = extractTokens(from: redirectUrl)
         guard let accessToken else {

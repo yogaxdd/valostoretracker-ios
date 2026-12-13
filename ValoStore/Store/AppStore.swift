@@ -80,17 +80,21 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func refreshLive(session: Session, fallbackToDemo: Bool) async {
+    private func refreshLive(session initial: Session, fallbackToDemo: Bool) async {
         isLoading = true
         defer { isLoading = false }
+
+        // Token mau/sudah kedaluwarsa? Perbarui diam-diam pakai cookie sesi Riot.
+        var session = await freshSession(initial)
 
         // Toko diambil duluan, tapi kegagalannya tidak menghalangi saldo/profil.
         var storeError: Error?
         do {
-            let store = try await RiotAPI.fetchStorefront(session: session)
-            result = store
+            let fetched = try await fetchStoreWithReauth(session: session)
+            session = fetched.session
+            result = fetched.result
             errorMessage = nil
-            recordHistory(store: store, region: session.region)
+            recordHistory(store: fetched.result, region: session.region)
             notifyWishlistIfNeeded()
         } catch {
             storeError = error
@@ -107,6 +111,46 @@ final class AppStore: ObservableObject {
             if fallbackToDemo {
                 await loadDemo(keepError: true)
             }
+        }
+    }
+
+    /// Ambil toko; kalau server menolak token (401/403), reauth sekali lalu ulangi.
+    private func fetchStoreWithReauth(session: Session) async throws -> (result: StorefrontResult, session: Session) {
+        do {
+            let result = try await RiotAPI.fetchStorefront(session: session)
+            return (result, session)
+        } catch {
+            guard case APIError.http(let code, _) = error, code == 401 || code == 403,
+                  let captured = await RiotSilentReauth.attempt(),
+                  let renewed = try? await RiotAPI.authenticate(redirectUrl: captured) else {
+                throw error
+            }
+            saveSession(renewed)
+            let result = try await RiotAPI.fetchStorefront(session: renewed)
+            return (result, renewed)
+        }
+    }
+
+    /// Kalau token sudah/mau kedaluwarsa (<5 menit), coba reauth diam-diam
+    /// pakai cookie sesi Riot. Gagal -> pakai sesi lama (jalur 401 di atas
+    /// masih jadi jaring pengaman).
+    private func freshSession(_ current: Session) async -> Session {
+        guard let expiry = RiotAPI.tokenExpiry(current.accessToken),
+              expiry.timeIntervalSinceNow < 300 else {
+            return current
+        }
+        if let captured = await RiotSilentReauth.attempt(),
+           let renewed = try? await RiotAPI.authenticate(redirectUrl: captured) {
+            saveSession(renewed)
+            return renewed
+        }
+        return current
+    }
+
+    private func saveSession(_ s: Session) {
+        session = s
+        if let data = try? JSONEncoder().encode(s) {
+            KeychainStore.save(data, key: Keys.session)
         }
     }
 
@@ -142,10 +186,7 @@ final class AppStore: ObservableObject {
         defer { isConnecting = false }
         do {
             let s = try await RiotAPI.authenticate(redirectUrl: redirectUrl)
-            session = s
-            if let data = try? JSONEncoder().encode(s) {
-                KeychainStore.save(data, key: Keys.session)
-            }
+            saveSession(s)
             forceDemo = false
             UserDefaults.standard.set(false, forKey: Keys.forceDemo)
             errorMessage = nil

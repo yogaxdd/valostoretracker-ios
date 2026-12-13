@@ -24,8 +24,10 @@ sekarang dilakukan langsung dari aplikasi, tanpa server perantara.
 
 Tekan **Login dengan Riot** di tab Profil. Halaman login resmi Riot terbuka
 di dalam aplikasi; setelah login berhasil, aplikasi langsung menangkap token
-dari redirect dan menyinkronkan toko. Token Riot berlaku sekitar 1 jam —
-login ulang kalau toko gagal dimuat. Sesi disimpan di Keychain perangkat.
+dari redirect dan menyinkronkan toko. Token akses Riot berlaku 1 jam, tapi
+aplikasi memperbaruinya otomatis memakai cookie sesi Riot (reauth diam-diam,
+awet ±3 minggu) — login ulang hanya perlu kalau sesi Riot benar-benar habis.
+Sesi disimpan di Keychain perangkat.
 
 Mode Demo tersedia tanpa login (data contoh dari valorant-api.com).
 

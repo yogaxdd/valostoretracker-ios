@@ -180,7 +180,7 @@ struct ProfileView: View {
                 .buttonStyle(.glass)
                 .disabled(store.isConnecting || redirectUrl.trimmingCharacters(in: .whitespaces).isEmpty)
 
-                Text("Token Riot berlaku sekitar 1 jam. Kalau toko gagal dimuat, login ulang di sini.")
+                Text("Token akses Riot umurnya 1 jam, tapi aplikasi memperbaruinya otomatis pakai cookie sesi Riot (awet ±3 minggu). Login ulang hanya perlu kalau sesi Riot benar-benar habis.")
                     .font(.system(size: 11))
                     .foregroundColor(Palette.muted)
             }
