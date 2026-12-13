@@ -902,31 +902,30 @@ enum RiotAPI {
     /// bila data ternyata berheader zlib (0x78), header 2 byte dibuang dulu.
     private static func inflateRawDeflate(_ data: Data) -> Data? {
         func attempt(_ input: Data) -> Data? {
-            var output = Data()
-            let bufferSize = 64 * 1024
-            var buffer = [UInt8](repeating: 0, count: bufferSize)
-            var stream = compression_stream(dst_ptr: &buffer, dst_size: bufferSize, src_ptr: nil, src_size: 0, state: nil)
-            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            guard !input.isEmpty else { return nil }
+            var capacity = max(input.count * 4, 64 * 1024)
+            for _ in 0..<8 {
+                var dst = [UInt8](repeating: 0, count: capacity)
+                let written = dst.withUnsafeMutableBufferPointer { dstPtr -> Int in
+                    input.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Int in
+                        guard let base = raw.baseAddress, let dstBase = dstPtr.baseAddress else { return 0 }
+                        return compression_decode_buffer(
+                            dstBase, capacity,
+                            base.assumingMemoryBound(to: UInt8.self), input.count,
+                            nil, COMPRESSION_ZLIB
+                        )
+                    }
+                }
+                if written > 0 && written < capacity {
+                    return Data(dst.prefix(written))
+                }
+                if written == capacity {
+                    capacity *= 2
+                    continue
+                }
                 return nil
             }
-            defer { compression_stream_destroy(&stream) }
-            return input.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Data? in
-                guard let base = raw.baseAddress else { return nil }
-                stream.src_ptr = base.assumingMemoryBound(to: UInt8.self)
-                stream.src_size = input.count
-                var status: compression_status = COMPRESSION_STATUS_OK
-                while status == COMPRESSION_STATUS_OK {
-                    stream.dst_ptr = &buffer
-                    stream.dst_size = bufferSize
-                    status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
-                    let produced = bufferSize - stream.dst_size
-                    if produced > 0 { output.append(buffer, count: produced) }
-                    if status == COMPRESSION_STATUS_ERROR { return nil }
-                    if status == COMPRESSION_STATUS_END { break }
-                    if produced == 0 && stream.src_size == 0 { break }
-                }
-                return output.isEmpty ? nil : output
-            }
+            return nil
         }
         if let out = attempt(data) { return out }
         if data.count > 2, data[0] == 0x78 {
