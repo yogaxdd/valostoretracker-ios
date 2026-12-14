@@ -58,6 +58,7 @@ struct NightMarketView: View {
                                 offer: offer,
                                 balanceVp: store.wallet?.vp,
                                 currencyIcon: store.catalogs?.vpIcon,
+                                hasVideo: store.catalogs?.itemByLevelId[offer.skinLevelId]?.hasVideo ?? false,
                                 flipped: revealed.contains(offer.offerId),
                                 onTap: {
                                     withAnimation(.snappy(duration: 0.45)) {
@@ -333,6 +334,7 @@ struct PackOpeningView: View {
                                         balanceVp: store.wallet?.vp,
                                         currencyIcon: store.catalogs?.vpIcon,
                                         isWishlisted: store.isWishlisted(offer.displayName),
+                                        hasVideo: store.catalogs?.itemByLevelId[offer.skinLevelId]?.hasVideo ?? false,
                                         onToggleWishlist: { store.toggleWishlist(offer.displayName) }
                                     )
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -410,6 +412,7 @@ private struct NightMarketCard: View {
     let offer: BonusOffer
     var balanceVp: Int?
     var currencyIcon: String?
+    var hasVideo: Bool = false
     let flipped: Bool
     let onTap: () -> Void
     var onDetail: () -> Void
@@ -461,6 +464,7 @@ private struct NightMarketCard: View {
             discountPercent: offer.discountPercent,
             balanceVp: balanceVp,
             currencyIcon: currencyIcon,
+            hasVideo: hasVideo,
             onTap: onDetail
         )
     }

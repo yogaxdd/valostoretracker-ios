@@ -298,6 +298,10 @@ struct CatalogItem: Identifiable, Equatable {
     var inRotation: Bool = true
     var estimatedPriceVp: Int = 0
     var id: String { uuid }
+
+    var hasVideo: Bool {
+        levels.contains { $0.streamedVideo != nil } || chromas.contains { $0.streamedVideo != nil }
+    }
 }
 
 // MARK: - Progression (Battle Pass)

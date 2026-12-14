@@ -29,6 +29,7 @@ struct ProfileView: View {
                     if store.session != nil {
                         progressionCard
                     }
+                    settingsCard
                     notificationCard
                     if store.session == nil || store.accounts.isEmpty {
                         loginCard
@@ -180,6 +181,35 @@ struct ProfileView: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(Palette.muted)
                         }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Palette.muted)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Pengaturan dalam game
+
+    private var settingsCard: some View {
+        NavigationLink {
+            SettingsView()
+        } label: {
+            GlassCard {
+                HStack(spacing: 12) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 20))
+                        .foregroundColor(Palette.accentSoft)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Pengaturan dalam game")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(Palette.text)
+                        Text("Kartu pemain, perlengkapan, mouse, crosshair")
+                            .font(.system(size: 12))
+                            .foregroundColor(Palette.muted)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")

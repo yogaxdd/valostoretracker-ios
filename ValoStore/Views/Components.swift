@@ -284,6 +284,7 @@ struct ShopOfferCard: View {
     var balanceVp: Int?
     var currencyIcon: String? = nil
     var isWishlisted: Bool = false
+    var hasVideo: Bool = false
     var onToggleWishlist: (() -> Void)?
     var onTap: (() -> Void)?
 
@@ -311,6 +312,12 @@ struct ShopOfferCard: View {
                     }
                 }
                 .padding(12)
+            }
+            .overlay(alignment: .topTrailing) {
+                if hasVideo {
+                    VideoBadge()
+                        .padding(12)
+                }
             }
 
             HStack(alignment: .top, spacing: 8) {
@@ -399,6 +406,12 @@ struct CatalogSkinCard: View {
                     .padding(12)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if item.hasVideo {
+                    VideoBadge()
+                        .padding(12)
+                }
+            }
 
             HStack(spacing: 8) {
                 Text(item.displayName)
@@ -438,8 +451,23 @@ struct GlassCard<Content: View>: View {
 
     var body: some View {
         content
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .glassEffect(.regular.tint(tint), in: .rect(cornerRadius: 20))
+    }
+}
+
+// MARK: - Badge video (skin punya video preview)
+
+struct VideoBadge: View {
+    var body: some View {
+        Image(systemName: "play.fill")
+            .font(.system(size: 10))
+            .foregroundColor(.white)
+            .frame(width: 26, height: 26)
+            .background(Color.black.opacity(0.6))
+            .clipShape(Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
     }
 }
 

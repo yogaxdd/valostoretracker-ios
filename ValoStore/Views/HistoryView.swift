@@ -106,7 +106,7 @@ struct HistoryView: View {
                         Image(systemName: "chevron.right")
                     }
                     .buttonStyle(.glass)
-                    Button("12") {
+                    Button("\(calendar.component(.day, from: Date()))") {
                         let today = calendar.startOfDay(for: Date())
                         selectedDay = today
                         displayedMonth = calendar.startOfMonth(for: today)

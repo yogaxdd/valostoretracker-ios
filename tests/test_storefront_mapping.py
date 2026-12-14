@@ -196,6 +196,28 @@ def cookie_header(cookies, host="auth.riotgames.com", now=1_800_000_000):
 
 # ---- Progression BP (cermin fetchProgression) ----
 
+RP_ID = "e59aa87c-4cbf-517a-5983-6e81511be9b7"  # RADIANITE Points (valorant-api /v1/currencies)
+
+def pick_active_season(seasons):
+    actives = [s for s in seasons if s.get("IsActive")]
+    for wanted in ("act", "episode"):
+        for s in actives:
+            if (s.get("Type") or "").lower() == wanted:
+                return s
+    return actives[0] if actives else None
+
+def parse_player_contract(root, def_uuid):
+    """Bentuk respons terdokumentasi (valorant-api-docs contracts)."""
+    for c in root.get("Contracts", []):
+        if (c.get("ContractDefinitionID") or "").lower() == def_uuid.lower():
+            prog = c.get("ContractProgression") or {}
+            return {
+                "completed": c.get("ProgressionLevelReached") or 0,
+                "xpInto": c.get("ProgressionTowardsNextLevel") or 0,
+                "earned": prog.get("TotalProgressionEarned"),
+            }
+    return {"completed": 0, "xpInto": 0, "earned": None}
+
 def progression_math(costs, completed_raw, xp_into):
     completed = min(max(completed_raw, 0), len(costs))
     level = min(completed + 1, max(len(costs), 1))
@@ -352,6 +374,25 @@ check("chapter dari completed 53 -> 11 (epilog)", chapter_of([5]*11, 53) == 11)
 check("chapter dari completed 0 -> 1", chapter_of([5]*11, 0) == 1)
 check("free threshold bab 1 reward 1/2 -> 3", free_threshold(0, 5, 2, 0) == 3)
 check("progression completed clamp", progression_math(costs, 999, 0)["completed"] == 55)
+
+# Parse kontrak pemain bentuk asli (field terdokumentasi)
+contracts_root = {"Contracts": [
+    {"ContractDefinitionID": "agent-uuid", "ProgressionLevelReached": 3, "ProgressionTowardsNextLevel": 100,
+     "ContractProgression": {"TotalProgressionEarned": 5000}},
+    {"ContractDefinitionID": "BP-UUID", "ProgressionLevelReached": 53, "ProgressionTowardsNextLevel": 15547,
+     "ContractProgression": {"TotalProgressionEarned": 1141547}},
+]}
+pc = parse_player_contract(contracts_root, "bp-uuid")
+check("kontrak BP cocok via ContractDefinitionID", pc["completed"] == 53 and pc["xpInto"] == 15547)
+check("TotalProgressionEarned terbaca", pc["earned"] == 1141547)
+check("kontrak tak ditemukan -> 0", parse_player_contract(contracts_root, "tidak-ada")["completed"] == 0)
+season_pick = pick_active_season([
+    {"ID": "ep", "Type": "episode", "IsActive": True},
+    {"ID": "act", "Type": "act", "IsActive": True},
+    {"ID": "old", "Type": "act", "IsActive": False},
+])
+check("season aktif pilih act", season_pick["ID"] == "act")
+check("RP UUID Radianite benar", RP_ID == "e59aa87c-4cbf-517a-5983-6e81511be9b7")
 
 # Player settings: base64 raw-deflate -> mouse + crosshair
 settings = {

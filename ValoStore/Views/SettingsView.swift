@@ -10,10 +10,6 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Pengaturan dalam game")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(Palette.text)
-
                 Picker("Bagian", selection: $subTab) {
                     Text("Profil").tag(0)
                     Text("Perlengkapan").tag(1)
@@ -33,8 +29,11 @@ struct SettingsView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
         }
+        .navigationTitle("Pengaturan dalam game")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
     }
 
@@ -50,7 +49,7 @@ struct SettingsView: View {
                     if let art = store.profile?.cardLargeArt, let url = URL(string: art) {
                         AsyncImage(url: url) { phase in
                             if case .success(let image) = phase {
-                                image.resizable().scaledToFit()
+                                image.resizable().scaledToFit().frame(height: 220)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -99,14 +98,16 @@ struct SettingsView: View {
                         .foregroundColor(Palette.text)
                     ZStack(alignment: .bottomLeading) {
                         if let art = store.profile?.cardWideArt, let url = URL(string: art) {
-                            AsyncImage(url: url) { phase in
-                                if case .success(let image) = phase {
-                                    image.resizable().scaledToFill()
+                            GeometryReader { geo in
+                                AsyncImage(url: url) { phase in
+                                    if case .success(let image) = phase {
+                                        image.resizable().scaledToFill()
+                                            .frame(width: geo.size.width, height: 120)
+                                            .clipped()
+                                    }
                                 }
                             }
-                            .frame(maxWidth: .infinity)
                             .frame(height: 120)
-                            .clipped()
                         } else {
                             Color.black.opacity(0.3).frame(height: 120)
                         }

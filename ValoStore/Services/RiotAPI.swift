@@ -150,7 +150,7 @@ actor CatalogCache {
 enum RiotAPI {
     static let vpId = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741"
     static let kcId = "85ca954a-41f2-ce94-9b45-8ca3dd39a00d"
-    static let rpId = "e079854a-933c-3164-629c-259e58c95455"
+    static let rpId = "e59aa87c-4cbf-517a-5983-6e81511be9b7"
     static let skinLevelTypeId = "e7c63390-eda7-46e0-bb7a-a6a7820c0a07"
     static let clientPlatform = "ew0KCSJwbGF0Zm9ybVR5cGUiOiAiUEMiLA0KCSJwbGF0Zm9ybU9TIjogIldpbmRvd3MiLA0KCSJwbGF0Zm9ybU9TVmVyc2lvbiI6ICIxMC4wLjE5MDQyLjEuMjU2LjY0Yml0IiwNCgkicGxhdGZvcm1DaGlwc2V0IjogIlVua25vd24iDQp9"
     static let loginURL = "https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&scope=account%20openid&nonce=1"
@@ -744,19 +744,20 @@ enum RiotAPI {
         let catalogs = try await CatalogCache.shared.get()
         let headers = riotHeaders(session, clientVersion: catalogs.clientVersion)
 
-        // Season aktif dari content-service.
+        // Season aktif dari content-service (Type: "act" / "episode").
         var activeSeasonId: String?
         var activeSeasonName = ""
         if let data = try? await request(
             "\(sharedBase(session.region))/content-service/v3/content",
             headers: headers
         ), let root = jsonRoot(data) {
-            for season in jArr(root["Seasons"]) where jBool(season["IsActive"]) {
-                let type = (jStr(season["Type"]) ?? "").lowercased()
-                if type == "season" {
-                    activeSeasonId = jStr(season["ID"])?.lowercased()
-                    activeSeasonName = jStr(season["Name"]) ?? ""
-                }
+            let actives = jArr(root["Seasons"]).filter { jBool($0["IsActive"]) }
+            let preferred = actives.first { (jStr($0["Type"]) ?? "").lowercased() == "act" }
+                ?? actives.first { (jStr($0["Type"]) ?? "").lowercased() == "episode" }
+                ?? actives.first
+            if let preferred {
+                activeSeasonId = jStr(preferred["ID"])?.lowercased()
+                activeSeasonName = jStr(preferred["Name"]) ?? ""
             }
         }
         if activeSeasonName.isEmpty, let activeSeasonId {
@@ -774,18 +775,32 @@ enum RiotAPI {
         var info = ProgressionInfo()
         info.seasonName = activeSeasonName
 
-        // Battle Pass musim aktif.
-        if let activeSeasonId, let def = catalogs.bpContractsBySeason[activeSeasonId] {
-            let playerContract = jArr(root["Contracts"]).first { (jStr($0["ID"]) ?? "").lowercased() == def.uuid }
-            let progression = jDict(playerContract?["ContractProgression"])
+        // Battle Pass musim aktif. Bentuk respons (valorant-api-docs):
+        // Contracts[].ContractDefinitionID, ProgressionLevelReached,
+        // ProgressionTowardsNextLevel, ContractProgression.TotalProgressionEarned.
+        let playerContracts = jArr(root["Contracts"])
+        var bpDef: BPContractDef? = activeSeasonId.flatMap { catalogs.bpContractsBySeason[$0] }
+        if bpDef == nil {
+            // Cadangan: cocokkan kontrak pemain dengan definisi BP mana pun.
+            let allDefs = Array(catalogs.bpContractsBySeason.values)
+            bpDef = allDefs.first { def in
+                playerContracts.contains { (jStr($0["ContractDefinitionID"]) ?? "").lowercased() == def.uuid }
+            }
+            if let bpDef, info.seasonName.isEmpty {
+                info.seasonName = catalogs.seasonsById[bpDef.seasonId] ?? ""
+            }
+        }
+        if let def = bpDef {
+            let playerContract = playerContracts.first { (jStr($0["ContractDefinitionID"]) ?? "").lowercased() == def.uuid }
             let costs = def.flatLevels.map { $0.xp }
-            let completed = min(max(jInt(progression["Level"]) ?? 0, 0), costs.count)
-            let xpInto = jInt(progression["XP"]) ?? 0
+            let completed = min(max(jInt(playerContract?["ProgressionLevelReached"]) ?? 0, 0), costs.count)
+            let xpInto = jInt(playerContract?["ProgressionTowardsNextLevel"]) ?? 0
+            let earned = jInt(jDict(playerContract?["ContractProgression"])["TotalProgressionEarned"])
             info.totalLevels = costs.count
             info.level = min(completed + 1, max(costs.count, 1))
             info.xpIntoLevel = xpInto
             info.xpForLevel = completed < costs.count ? max(costs[completed], 1) : 1
-            info.totalXp = costs.prefix(completed).reduce(0, +) + xpInto
+            info.totalXp = earned ?? (costs.prefix(completed).reduce(0, +) + xpInto)
 
             // Semua bab + reward-nya (bab saat ini ditandai info.chapter).
             var levelCursor = 0
@@ -1084,7 +1099,7 @@ enum RiotAPI {
         async let currenciesData = try? request("https://valorant-api.com/v1/currencies")
         async let bordersData = try? request("https://valorant-api.com/v1/levelborders")
         async let contractsData = try? request("https://valorant-api.com/v1/contracts")
-        async let missionsData = try? request("https://valorant-api.com/v1/missions?language=all")
+        async let missionsData = try? request("https://valorant-api.com/v1/missions?language=id-ID")
         async let seasonsData = try? request("https://valorant-api.com/v1/seasons")
 
         let decoder = JSONDecoder()

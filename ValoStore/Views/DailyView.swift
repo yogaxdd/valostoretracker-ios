@@ -38,6 +38,7 @@ struct DailyView: View {
                                 balanceVp: store.wallet?.vp,
                                 currencyIcon: store.catalogs?.vpIcon,
                                 isWishlisted: store.isWishlisted(offer.displayName),
+                                hasVideo: store.catalogs?.itemByLevelId[offer.skinLevelId]?.hasVideo ?? false,
                                 onToggleWishlist: { store.toggleWishlist(offer.displayName) },
                                 onTap: { selectedItem = store.catalogs?.itemByLevelId[offer.skinLevelId] ?? store.catalogByName[offer.displayName] }
                             )

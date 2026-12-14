@@ -29,11 +29,6 @@ struct ContentView: View {
                     Label("Cari", systemImage: "magnifyingglass")
                 }
                 Tab(value: 4) {
-                    SettingsView()
-                } label: {
-                    Label("Atur", systemImage: "slider.horizontal.3")
-                }
-                Tab(value: 5) {
                     ProfileView()
                 } label: {
                     profileTabLabel

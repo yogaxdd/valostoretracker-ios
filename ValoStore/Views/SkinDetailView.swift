@@ -68,6 +68,15 @@ struct SkinDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     mediaSection
+                    if !item.hasVideo {
+                        HStack(spacing: 6) {
+                            Image(systemName: "video.slash")
+                                .font(.system(size: 11))
+                            Text("Skin ini tidak punya video preview dari Riot.")
+                                .font(.system(size: 12))
+                        }
+                        .foregroundColor(Palette.muted)
+                    }
                     levelSection
                     chromaSection
                     infoSection
