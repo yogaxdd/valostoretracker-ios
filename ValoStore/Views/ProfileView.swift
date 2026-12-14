@@ -416,14 +416,6 @@ struct ProfileView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(Palette.text)
 
-                Toggle("Mode demo (data contoh)", isOn: Binding(
-                    get: { store.forceDemo },
-                    set: { value in Task { await store.setForceDemo(value) } }
-                ))
-                .font(.system(size: 13))
-                .foregroundColor(Palette.text)
-                .tint(Palette.accent)
-
                 HStack {
                     Text("Versi")
                         .font(.system(size: 12))

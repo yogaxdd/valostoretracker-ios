@@ -19,7 +19,6 @@ final class AppStore: ObservableObject {
     @Published var isLoading = false
     @Published var isConnecting = false
     @Published var errorMessage: String?
-    @Published var forceDemo: Bool = false
     @Published var reminderEnabled: Bool = false
     @Published var notifMaster: Bool = true
     @Published var notifWishlist: Bool = true
@@ -33,7 +32,6 @@ final class AppStore: ObservableObject {
         static let accountsV2 = "valostore_accounts_v2"
         static let wishlist = "valostore_wishlist_v1"
         static let history = "valostore_history_v1"
-        static let forceDemo = "valostore_force_demo"
         static let reminder = "valostore_reminder"
         static let notifMaster = "valostore_notif_master"
         static let notifWishlist = "valostore_notif_wishlist"
@@ -81,10 +79,10 @@ final class AppStore: ObservableObject {
                 upsertAccount(active, makeActive: false)
             }
         }
-        if let session, !forceDemo {
-            await refreshLive(session: session, fallbackToDemo: true)
+        if let session {
+            await refreshLive(session: session)
         } else {
-            await loadDemo()
+            await loadCatalogIfNeeded()
         }
         scheduleBackgroundRefresh()
     }
@@ -99,7 +97,6 @@ final class AppStore: ObservableObject {
            let entries = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
             history = entries
         }
-        forceDemo = defaults.bool(forKey: Keys.forceDemo)
         reminderEnabled = defaults.bool(forKey: Keys.reminder)
         notifMaster = defaults.object(forKey: Keys.notifMaster) as? Bool ?? true
         notifWishlist = defaults.object(forKey: Keys.notifWishlist) as? Bool ?? true
@@ -139,14 +136,14 @@ final class AppStore: ObservableObject {
     // MARK: - Fetch
 
     func refresh() async {
-        if let session, !forceDemo {
-            await refreshLive(session: session, fallbackToDemo: false)
+        if let session {
+            await refreshLive(session: session)
         } else {
-            await loadDemo()
+            await loadCatalogIfNeeded()
         }
     }
 
-    private func refreshLive(session initial: Session, fallbackToDemo: Bool) async {
+    private func refreshLive(session initial: Session) async {
         isLoading = true
         defer { isLoading = false }
 
@@ -176,9 +173,6 @@ final class AppStore: ObservableObject {
         if let storeError {
             if Self.isCancellation(storeError) { return }
             errorMessage = (storeError as? LocalizedError)?.errorDescription ?? storeError.localizedDescription
-            if fallbackToDemo {
-                await loadDemo(keepError: true)
-            }
         }
         scheduleBackgroundRefresh()
     }
@@ -231,19 +225,6 @@ final class AppStore: ObservableObject {
         return false
     }
 
-    private func loadDemo(keepError: Bool = false) async {
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            result = try await RiotAPI.fetchDemo()
-            if catalogs == nil { await loadCatalogIfNeeded() }
-            if !keepError { errorMessage = nil }
-        } catch {
-            if Self.isCancellation(error) { return }
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-    }
-
     func loadCatalogIfNeeded() async {
         if let catalogs = try? await CatalogCache.shared.get() {
             self.catalogs = catalogs
@@ -263,10 +244,8 @@ final class AppStore: ObservableObject {
                 if !harvested.isEmpty { s.cookies = harvested }
             }
             upsertAccount(s)
-            forceDemo = false
-            UserDefaults.standard.set(false, forKey: Keys.forceDemo)
             errorMessage = nil
-            await refreshLive(session: s, fallbackToDemo: false)
+            await refreshLive(session: s)
         } catch {
             if Self.isCancellation(error) { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -373,7 +352,7 @@ final class AppStore: ObservableObject {
     var shareText: String {
         guard let result else { return "Toko Valorant hari ini" }
         var lines: [String] = []
-        let who = session?.riotId ?? "demo"
+        let who = session?.riotId ?? "ValoStore"
         lines.append("Toko Valorant hari ini (\(who)):")
         for offer in result.dailyOffers {
             lines.append("• \(offer.displayName) — \(fmtNum(offer.costVp)) VP")
@@ -391,12 +370,6 @@ final class AppStore: ObservableObject {
     }
 
     // MARK: - Pengaturan & notifikasi
-
-    func setForceDemo(_ value: Bool) async {
-        forceDemo = value
-        UserDefaults.standard.set(value, forKey: Keys.forceDemo)
-        await refresh()
-    }
 
     func setReminder(_ value: Bool) async {
         reminderEnabled = value
@@ -505,7 +478,7 @@ final class AppStore: ObservableObject {
             didBootstrap = true
             loadPersisted()
         }
-        guard let initial = session, !forceDemo else { return true }
+        guard let initial = session else { return true }
         let session = await freshSession(initial)
         do {
             let fetched = try await fetchStoreWithReauth(session: session)

@@ -187,7 +187,7 @@ struct AccessoryOffer: Identifiable, Equatable {
 }
 
 struct StorefrontResult: Equatable {
-    var mode: String // "live" | "demo"
+    var mode: String // selalu "live"
     var remainingSeconds: Int
     var dailyOffers: [DailyOffer]
     var bundles: [FeaturedBundle] = []

@@ -23,6 +23,8 @@ struct ShopView: View {
                     }
                     if store.isLoading && store.result == nil {
                         LoadingView()
+                    } else if store.session == nil {
+                        EmptyStateView(text: "Login Riot dulu di tab Profil untuk melihat toko kamu.")
                     } else {
                         switch subTab {
                         case .daily: DailyView()
@@ -78,16 +80,6 @@ struct ShopView: View {
                     }
                 }
                 .padding(.horizontal, 2)
-            }
-
-            if store.result?.mode == "demo" {
-                Text("DEMO")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color(hex: "facc15"))
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
             }
 
             ShareLink(item: store.shareText) {

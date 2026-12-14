@@ -16,9 +16,10 @@ sekarang dilakukan langsung dari aplikasi, tanpa server perantara.
 - **Catatan** — riwayat toko harian (maks 30 catatan)
 - **Cari** — katalog semua skin (valorant-api.com) + filter Semua / Dimiliki /
   Wishlist / Di toko hari ini
-- **Atur** — status koneksi, saldo VP/RP/KC, mode demo, pengingat toko harian
 - **Profil** — login Riot asli di dalam aplikasi (webview resmi Riot, token
-  tertangkap otomatis saat redirect), kartu pemain, rank, saldo
+  tertangkap otomatis saat redirect), kartu pemain, rank, saldo,
+  Progres & Battle Pass, pengaturan dalam game (loadout/mouse/crosshair),
+  notifikasi
 
 ## Login
 
@@ -27,9 +28,8 @@ di dalam aplikasi; setelah login berhasil, aplikasi langsung menangkap token
 dari redirect dan menyinkronkan toko. Token akses Riot berlaku 1 jam, tapi
 aplikasi memperbaruinya otomatis memakai cookie sesi Riot (reauth diam-diam,
 awet ±3 minggu) — login ulang hanya perlu kalau sesi Riot benar-benar habis.
-Sesi disimpan di Keychain perangkat.
-
-Mode Demo tersedia tanpa login (data contoh dari valorant-api.com).
+Sesi disimpan di Keychain perangkat. Tanpa login, tab Cari tetap bisa
+dipakai untuk melihat katalog skin.
 
 ## Build
 
