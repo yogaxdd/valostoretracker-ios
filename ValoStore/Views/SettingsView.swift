@@ -221,31 +221,9 @@ struct SettingsView: View {
                     .font(.system(size: 11))
                     .foregroundColor(Palette.muted)
             } else {
-                settingsEmptyState(what: "mouse")
+                SettingsEmptyState(what: "mouse")
             }
         }
-    }
-
-    /// Bedakan gagal ambil dari server vs data memang tidak ada,
-    /// supaya penyebabnya jelas dan bisa dicoba lagi.
-    private func settingsEmptyState(what: String) -> some View {
-        VStack(spacing: 12) {
-            if store.playerSettings == nil {
-                EmptyStateView(text: store.playerSettingsError.map {
-                    "Gagal membaca pengaturan \(what) dari server Riot: \($0)"
-                } ?? "Pengaturan \(what) belum termuat.")
-            } else {
-                EmptyStateView(text: "Data \(what) tidak ditemukan di pengaturan akun ini.")
-            }
-            Button {
-                Task { await store.refresh() }
-            } label: {
-                Label("Coba lagi", systemImage: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            .buttonStyle(.glass)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private func sensitivityCard(title: String, value: Double?) -> some View {
@@ -280,6 +258,33 @@ struct SettingsView: View {
 
     private var crosshairSection: some View {
         CrosshairSection()
+    }
+}
+
+/// Bedakan gagal ambil dari server vs data memang tidak ada,
+/// supaya penyebabnya jelas dan bisa dicoba lagi.
+private struct SettingsEmptyState: View {
+    @EnvironmentObject private var store: AppStore
+    let what: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if store.playerSettings == nil {
+                EmptyStateView(text: store.playerSettingsError.map {
+                    "Gagal membaca pengaturan \(what) dari server Riot: \($0)"
+                } ?? "Pengaturan \(what) belum termuat.")
+            } else {
+                EmptyStateView(text: "Data \(what) tidak ditemukan di pengaturan akun ini.")
+            }
+            Button {
+                Task { await store.refresh() }
+            } label: {
+                Label("Coba lagi", systemImage: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.glass)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -422,7 +427,7 @@ private struct CrosshairSection: View {
                     }
                 }
             } else {
-                settingsEmptyState(what: "crosshair")
+                SettingsEmptyState(what: "crosshair")
             }
         }
     }
