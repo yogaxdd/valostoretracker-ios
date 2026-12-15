@@ -420,4 +420,105 @@ check("profil aktif indeks 1", info["crosshairs"][1]["isActive"] is True and inf
 check("profil custom warna FF00FF", info["crosshairs"][1]["hex"] == "FF00FF")
 check("profil Dot hijau + outline + dot", info["crosshairs"][0]["hex"] == "00FF00" and info["crosshairs"][0]["outlines"] is True and info["crosshairs"][0]["dot"] is True)
 
+# --- v1.0.7: settings toleran (bersarang, nilai string, crosshair dobel-encode, zlib berheader) ---
+def find_array(node, key, depth=0):
+    if depth > 4:
+        return []
+    if isinstance(node, dict):
+        arr = node.get(key)
+        if isinstance(arr, list):
+            rows = [r for r in arr if isinstance(r, dict)]
+            if rows:
+                return rows
+        for v in node.values():
+            found = find_array(v, key, depth + 1)
+            if found:
+                return found
+    elif isinstance(node, list):
+        for v in node:
+            found = find_array(v, key, depth + 1)
+            if found:
+                return found
+    return []
+
+def setting_number(v):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    if isinstance(v, str):
+        try:
+            return float(v)
+        except ValueError:
+            return None
+    return None
+
+def parse_settings_v2(root):
+    mouse = None
+    for e in find_array(root, "floatSettings"):
+        name = e.get("settingEnum", "")
+        if "MouseSensitivity" in name and "Scoped" not in name and "ADS" not in name:
+            mouse = setting_number(e.get("value"))
+    crosshairs = []
+    for e in find_array(root, "stringSettings"):
+        if "SavedCrosshairProfileData" not in e.get("settingEnum", ""):
+            continue
+        raw = e.get("value", "")
+        parsed = None
+        for _ in range(3):
+            try:
+                obj = json.loads(raw)
+            except Exception:
+                break
+            if isinstance(obj, str):
+                raw = obj
+                continue
+            parsed = obj
+            break
+        if isinstance(parsed, dict):
+            crosshairs = parsed.get("profiles", [])
+    return mouse, crosshairs
+
+nested = {"settingsProfileData": {"roaming": {
+    "floatSettings": [{"settingEnum": "EAresFloatSettingName::MouseSensitivity", "value": "0.35"}],
+    "stringSettings": [{"settingEnum": "EAresStringSettingName::SavedCrosshairProfileData",
+                        "value": json.dumps(json.dumps({"currentProfile": 0, "profiles": [{"profileName": "A"}]}))}],
+}}}
+m2, c2 = parse_settings_v2(nested)
+check("v107 settings bersarang + nilai string", m2 == 0.35)
+check("v107 crosshair dobel-encode terbaca", len(c2) == 1 and c2[0]["profileName"] == "A")
+
+def decode_settings_v2(payload):
+    raw = base64.b64decode(payload, validate=False)
+    try:
+        return json.loads(raw)
+    except Exception:
+        pass
+    try:
+        return json.loads(zlib.decompress(raw, -15))
+    except Exception:
+        pass
+    if len(raw) > 6 and raw[0] == 0x78:
+        try:
+            return json.loads(zlib.decompress(raw[2:], -15))
+        except Exception:
+            pass
+        return json.loads(zlib.decompress(raw[2:-4], -15))
+    raise ValueError("gagal")
+
+zlib_payload = base64.b64encode(zlib.compress(json.dumps(settings).encode())).decode()
+check("v107 decode zlib berheader", decode_settings_v2(zlib_payload)["floatSettings"][0]["value"] == 0.496)
+plain_payload = base64.b64encode(json.dumps(settings).encode()).decode()
+check("v107 decode JSON polos", decode_settings_v2(plain_payload)["floatSettings"][0]["value"] == 0.496)
+
+# --- v1.0.7: spray level ID + fallback ikon senjata ---
+spray_catalog = {"spray-uuid": {"name": "Spray X", "icon": "spray.png"}}
+for lvl in [{"uuid": "level-1", "displayName": "Spray X", "displayIcon": "lvl.png"}]:
+    spray_catalog[lvl["uuid"]] = {"name": lvl["displayName"], "icon": lvl["displayIcon"]}
+check("v107 spray level ID terpetakan", spray_catalog["level-1"]["icon"] == "lvl.png")
+
+def loadout_icon(skin_icon, catalog_icon, weapon_icon):
+    return skin_icon or catalog_icon or weapon_icon
+
+check("v107 senjata standar pakai ikon senjata", loadout_icon(None, None, "frenzy.png") == "frenzy.png")
+check("v107 skin berikon tetap ikon skin", loadout_icon("skin.png", None, "frenzy.png") == "skin.png")
+
 print("\nSemua tes lolos.")

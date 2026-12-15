@@ -87,6 +87,7 @@ struct Catalogs {
     var titlesText: [String: String] = [:]
     var levelBorders: [String: String] = [:]
     var weaponsById: [String: String] = [:]
+    var weaponIcons: [String: String] = [:]
     var currencyIcons: [String: String] = [:]
     var currencyNames: [String: String] = [:]
     var clientVersion: String = "release-10.00-shipping-1-0"
@@ -630,14 +631,19 @@ enum RiotAPI {
             let levelId = (jStr(gun["SkinLevelID"]) ?? "").lowercased()
             let skinId = (jStr(gun["SkinID"]) ?? "").lowercased()
             let charmId = (jStr(gun["CharmID"]) ?? "").lowercased()
-            let skinName = catalogs.skinLevels[levelId]?.name
+            let weaponName = catalogs.weaponsById[weaponId] ?? "Senjata"
+            let resolvedName = catalogs.skinLevels[levelId]?.name
                 ?? catalogs.catalog.first(where: { $0.uuid.lowercased() == skinId })?.displayName
                 ?? "Standar"
+            // Skin standar namanya sama dengan senjata; tampilkan "Standar".
+            let skinName = resolvedName == weaponName ? "Standar" : resolvedName
+            // Skin standar tidak punya ikon skin; pakai ikon senjata polos.
             let skinIcon = catalogs.skinLevels[levelId]?.icon
                 ?? catalogs.catalog.first(where: { $0.uuid.lowercased() == skinId })?.displayIcon
+                ?? catalogs.weaponIcons[weaponId]
             return LoadoutGun(
                 id: weaponId,
-                weaponName: catalogs.weaponsById[weaponId] ?? "Senjata",
+                weaponName: weaponName,
                 skinName: skinName,
                 skinIconUrl: skinIcon,
                 buddyIconUrl: charmId.isEmpty ? nil : catalogs.buddies[charmId]?.icon
@@ -812,12 +818,27 @@ enum RiotAPI {
             headers: riotHeaders(session, clientVersion: catalogs.clientVersion)
         )
         guard let root = jsonRoot(data), let encoded = jStr(root["data"]),
-              let compressed = Data(base64Encoded: encoded),
-              let decompressed = Self.inflateRawDeflate(compressed),
-              let settingsRoot = (try? JSONSerialization.jsonObject(with: decompressed)) as? [String: Any] else {
+              let compressed = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters),
+              let settingsRoot = Self.decodeSettingsJSON(compressed) else {
             throw APIError.message("Pengaturan pemain tidak terbaca.")
         }
         return parsePlayerSettings(settingsRoot)
+    }
+
+    /// Rantai decode toleran: JSON polos → raw deflate → zlib berheader
+    /// (buang header 2 byte, lalu header+adler 4 byte di ekor).
+    private static func decodeSettingsJSON(_ compressed: Data) -> [String: Any]? {
+        func json(_ data: Data?) -> [String: Any]? {
+            guard let data else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        if let direct = json(compressed) { return direct }
+        if let out = json(inflateRawDeflate(compressed)) { return out }
+        if compressed.count > 6, compressed[0] == 0x78 {
+            if let out = json(inflateRawDeflate(compressed.dropFirst(2))) { return out }
+            if let out = json(inflateRawDeflate(compressed.dropFirst(2).dropLast(4))) { return out }
+        }
+        return nil
     }
 
     /// Dekompresi raw DEFLATE (RFC 1951) memakai Compression framework.
@@ -857,13 +878,41 @@ enum RiotAPI {
         return nil
     }
 
+    /// Cari array pengaturan di mana pun dalam pohon JSON (sebagian dump
+    /// menaruhnya di bawah settingsProfileData/roamingSettings).
+    private static func findSettingsArray(_ node: Any, key: String, depth: Int = 0) -> [[String: Any]] {
+        guard depth <= 4 else { return [] }
+        if let dict = node as? [String: Any] {
+            if let arr = dict[key] as? [Any] {
+                let rows = arr.compactMap { $0 as? [String: Any] }
+                if !rows.isEmpty { return rows }
+            }
+            for value in dict.values {
+                let found = findSettingsArray(value, key: key, depth: depth + 1)
+                if !found.isEmpty { return found }
+            }
+        } else if let arr = node as? [Any] {
+            for value in arr {
+                let found = findSettingsArray(value, key: key, depth: depth + 1)
+                if !found.isEmpty { return found }
+            }
+        }
+        return []
+    }
+
+    private static func settingNumber(_ value: Any?) -> Double? {
+        if let n = value as? NSNumber { return n.doubleValue }
+        if let s = value as? String { return Double(s) }
+        return nil
+    }
+
     private static func parsePlayerSettings(_ root: [String: Any]) -> PlayerSettingsInfo {
         var info = PlayerSettingsInfo()
 
         // floatSettings: [{settingEnum: "EAresFloatSettingName::MouseSensitivity", value: 0.496}]
-        for entry in jArr(root["floatSettings"]) {
+        for entry in findSettingsArray(root, key: "floatSettings") {
             let name = jStr(entry["settingEnum"]) ?? ""
-            let value = (entry["value"] as? NSNumber)?.doubleValue
+            let value = settingNumber(entry["value"])
             if name.contains("MouseSensitivity"), !name.contains("Scoped"), !name.contains("ADS") {
                 info.mouseSensitivity = value
             } else if name.contains("ScopedSensitivityMultiplier") || name.contains("ScopeSensitivityMultiplier") {
@@ -874,12 +923,23 @@ enum RiotAPI {
         }
 
         // stringSettings: profil crosshair di "SavedCrosshairProfileData"
-        // sebagai JSON string {"currentProfile":N,"profiles":[...]}.
-        for entry in jArr(root["stringSettings"]) {
+        // sebagai JSON string {"currentProfile":N,"profiles":[...]}
+        // (kadang ter-encode dua kali sebagai string di dalam string).
+        for entry in findSettingsArray(root, key: "stringSettings") {
             let name = jStr(entry["settingEnum"]) ?? ""
             guard name.contains("SavedCrosshairProfileData") else { continue }
-            guard let raw = jStr(entry["value"]),
-                  let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) else { continue }
+            guard var raw = jStr(entry["value"]) else { continue }
+            var parsed: Any?
+            for _ in 0..<3 {
+                guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) else { break }
+                if let inner = obj as? String {
+                    raw = inner
+                    continue
+                }
+                parsed = obj
+                break
+            }
+            guard let parsed else { continue }
             let profiles = parseCrosshairProfiles(parsed)
             if !profiles.isEmpty { info.crosshairs = profiles }
         }
@@ -1093,6 +1153,9 @@ enum RiotAPI {
             for weapon in weapons.data {
                 let weaponName = weapon.displayName ?? "Senjata"
                 catalogs.weaponsById[weapon.uuid.lowercased()] = weaponName
+                if let icon = weapon.displayIcon {
+                    catalogs.weaponIcons[weapon.uuid.lowercased()] = icon
+                }
                 for skin in weapon.skins ?? [] {
                     let levelInfos: [SkinLevelInfo] = (skin.levels ?? []).map {
                         SkinLevelInfo(uuid: $0.uuid, displayName: $0.displayName ?? skin.displayName ?? "Skin", displayIcon: $0.displayIcon, streamedVideo: $0.streamedVideo, levelItem: $0.levelItem)
@@ -1136,8 +1199,18 @@ enum RiotAPI {
            let sprays = try? decoder.decode(VA<[VASpray]>.self, from: data) {
             for s in sprays.data {
                 let id = s.uuid.lowercased()
+                let arts = [s.fullTransparentIcon, s.displayIcon, s.fullIcon].compactMap { $0 }
                 catalogs.sprays[id] = SkinInfo(name: s.displayName, icon: s.fullTransparentIcon ?? s.displayIcon)
-                catalogs.sprayArts[id] = [s.fullTransparentIcon, s.displayIcon, s.fullIcon].compactMap { $0 }
+                catalogs.sprayArts[id] = arts
+                // Loadout memakai SprayID = UUID level spray, bukan UUID spray.
+                for level in s.levels ?? [] {
+                    let lid = level.uuid.lowercased()
+                    catalogs.sprays[lid] = SkinInfo(
+                        name: level.displayName ?? s.displayName,
+                        icon: level.displayIcon ?? s.fullTransparentIcon ?? s.displayIcon
+                    )
+                    catalogs.sprayArts[lid] = arts
+                }
             }
         }
 
@@ -1263,6 +1336,7 @@ private struct VASkinLevel: Decodable {
 private struct VAWeapon: Decodable {
     let uuid: String
     let displayName: String?
+    let displayIcon: String?
     let skins: [VAWeaponSkin]?
 }
 
@@ -1296,6 +1370,13 @@ private struct VASpray: Decodable {
     let displayIcon: String?
     let fullIcon: String?
     let fullTransparentIcon: String?
+    let levels: [VASprayLevel]?
+}
+
+private struct VASprayLevel: Decodable {
+    let uuid: String
+    let displayName: String?
+    let displayIcon: String?
 }
 
 private struct VACard: Decodable {

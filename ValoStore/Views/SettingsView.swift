@@ -221,9 +221,31 @@ struct SettingsView: View {
                     .font(.system(size: 11))
                     .foregroundColor(Palette.muted)
             } else {
-                EmptyStateView(text: "Pengaturan mouse belum bisa dibaca dari akun ini.")
+                settingsEmptyState(what: "mouse")
             }
         }
+    }
+
+    /// Bedakan gagal ambil dari server vs data memang tidak ada,
+    /// supaya penyebabnya jelas dan bisa dicoba lagi.
+    private func settingsEmptyState(what: String) -> some View {
+        VStack(spacing: 12) {
+            if store.playerSettings == nil {
+                EmptyStateView(text: store.playerSettingsError.map {
+                    "Gagal membaca pengaturan \(what) dari server Riot: \($0)"
+                } ?? "Pengaturan \(what) belum termuat.")
+            } else {
+                EmptyStateView(text: "Data \(what) tidak ditemukan di pengaturan akun ini.")
+            }
+            Button {
+                Task { await store.refresh() }
+            } label: {
+                Label("Coba lagi", systemImage: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.glass)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func sensitivityCard(title: String, value: Double?) -> some View {
@@ -400,7 +422,7 @@ private struct CrosshairSection: View {
                     }
                 }
             } else {
-                EmptyStateView(text: "Profil crosshair belum bisa dibaca dari akun ini.")
+                settingsEmptyState(what: "crosshair")
             }
         }
     }

@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var store: AppStore
     @State private var selectedTab = 0
+    @State private var profileThumb: UIImage?
 
     var body: some View {
         ZStack {
@@ -39,20 +40,35 @@ struct ContentView: View {
         .task {
             await store.bootstrap()
         }
+        .task(id: store.profile?.cardSmallArt) {
+            await loadProfileThumb()
+        }
+    }
+
+    /// AsyncImage di label Tab iOS 26 mengabaikan frame dan membengkak;
+    /// render thumbnail UIImage 26×26 yang ukurannya pasti.
+    private func loadProfileThumb() async {
+        guard let art = store.profile?.cardSmallArt, let url = URL(string: art),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let image = UIImage(data: data) else {
+            profileThumb = nil
+            return
+        }
+        let size = CGSize(width: 26, height: 26)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        profileThumb = renderer.image { _ in
+            let scale = max(size.width / image.size.width, size.height / image.size.height)
+            let drawSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let origin = CGPoint(x: (size.width - drawSize.width) / 2, y: (size.height - drawSize.height) / 2)
+            image.draw(in: CGRect(origin: origin, size: drawSize))
+        }
     }
 
     @ViewBuilder
     private var profileTabLabel: some View {
-        if let art = store.profile?.cardSmallArt, let url = URL(string: art) {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image.resizable().scaledToFill()
-                } else {
-                    Image(systemName: "person.crop.circle.fill")
-                }
-            }
-            .frame(width: 26, height: 26)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+        if let profileThumb {
+            Image(uiImage: profileThumb)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
             Text("Profil")
         } else {
             Label("Profil", systemImage: "person.crop.circle.fill")

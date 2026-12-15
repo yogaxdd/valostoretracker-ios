@@ -11,6 +11,7 @@ final class AppStore: ObservableObject {
     @Published var progression: ProgressionInfo?
     @Published var loadout: LoadoutInfo?
     @Published var playerSettings: PlayerSettingsInfo?
+    @Published var playerSettingsError: String?
     @Published var wishlist: [String] = []
     @Published var history: [HistoryEntry] = []
     @Published var catalog: [CatalogItem] = []
@@ -40,6 +41,7 @@ final class AppStore: ObservableObject {
         static let lastWishlistSig = "valostore_last_wishlist_sig"
         static let lastNMEnd = "valostore_last_nm_end"
         static let nmOpened = "valostore_nm_opened"
+        static let nmRevealed = "valostore_nm_revealed"
     }
 
     var session: Session? {
@@ -167,7 +169,14 @@ final class AppStore: ObservableObject {
         ownedLevelIds = (try? await RiotAPI.fetchOwnedLevelIds(session: session)) ?? ownedLevelIds
         progression = try? await RiotAPI.fetchProgression(session: session)
         loadout = try? await RiotAPI.fetchLoadout(session: session)
-        playerSettings = try? await RiotAPI.fetchPlayerSettings(session: session)
+        do {
+            playerSettings = try await RiotAPI.fetchPlayerSettings(session: session)
+            playerSettingsError = nil
+        } catch {
+            if !Self.isCancellation(error) {
+                playerSettingsError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
         if catalogs == nil { await loadCatalogIfNeeded() }
 
         if let storeError {
@@ -345,6 +354,22 @@ final class AppStore: ObservableObject {
 
     private func nmKey(_ end: Date) -> String {
         "\(Int(end.timeIntervalSince1970 / 3600))"
+    }
+
+    /// Kartu NM yang sudah dibuka (flip) per periode — bertahan antar sesi
+    /// supaya kartu yang sudah dilihat tidak tertutup lagi.
+    func nmRevealedIds(end: Date) -> Set<String> {
+        let dict = UserDefaults.standard.dictionary(forKey: Keys.nmRevealed) as? [String: [String]] ?? [:]
+        return Set(dict[nmKey(end)] ?? [])
+    }
+
+    func setNMRevealed(_ ids: Set<String>, end: Date) {
+        var dict = UserDefaults.standard.dictionary(forKey: Keys.nmRevealed) as? [String: [String]] ?? [:]
+        dict[nmKey(end)] = Array(ids)
+        if dict.count > 12 {
+            for key in dict.keys.sorted().prefix(dict.count - 12) { dict.removeValue(forKey: key) }
+        }
+        UserDefaults.standard.set(dict, forKey: Keys.nmRevealed)
     }
 
     // MARK: - Share

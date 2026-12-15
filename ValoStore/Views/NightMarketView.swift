@@ -47,6 +47,7 @@ struct NightMarketView: View {
                                 withAnimation(.snappy(duration: 0.4)) {
                                     revealed = Set(offers.map { $0.offerId })
                                 }
+                                store.setNMRevealed(revealed, end: end)
                             }
                             .buttonStyle(.glass)
                             .font(.system(size: 12, weight: .semibold))
@@ -68,6 +69,7 @@ struct NightMarketView: View {
                                             revealed.insert(offer.offerId)
                                         }
                                     }
+                                    store.setNMRevealed(revealed, end: end)
                                 },
                                 onDetail: {
                                     selectedItem = store.catalogs?.itemByLevelId[offer.skinLevelId]
@@ -83,9 +85,19 @@ struct NightMarketView: View {
         .fullScreenCover(isPresented: $showPack) {
             PackOpeningView()
         }
+        .onAppear { loadRevealed() }
+        .onChange(of: store.result?.bonusEnd) { _, _ in loadRevealed() }
+        .onChange(of: showPack) { _, isShown in
+            if !isShown { loadRevealed() }
+        }
         .sheet(item: $selectedItem) { item in
             SkinDetailView(item: item)
         }
+    }
+
+    private func loadRevealed() {
+        guard let end = store.result?.bonusEnd else { return }
+        revealed = store.nmRevealedIds(end: end)
     }
 
     private func packPrompt(count: Int) -> some View {
@@ -252,6 +264,7 @@ struct PackOpeningView: View {
     @GestureState private var pressing = false
     @State private var tearProgress: Double = 0
     @State private var torn = false
+    @State private var bursting = false
     @State private var hintText: String?
     @State private var revealedCount = 0
 
@@ -292,9 +305,26 @@ struct PackOpeningView: View {
 
                 if !torn {
                     Spacer()
-                    PackVisual(count: offers.count, tearProgress: tearProgress)
-                        .scaleEffect(pressing ? 1.03 : 1.0)
-                        .gesture(tearGesture)
+                    ZStack {
+                        // Cahaya yang membesar seiring robekan.
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [Color(hex: "818cf8").opacity(0.55), Color.clear],
+                                    center: .center,
+                                    startRadius: 10,
+                                    endRadius: 190
+                                )
+                            )
+                            .frame(width: 380, height: 380)
+                            .scaleEffect(0.6 + tearProgress * 0.7)
+                            .opacity(bursting ? 0 : 0.35 + tearProgress * 0.65)
+                        PackVisual(count: offers.count, tearProgress: tearProgress)
+                            .scaleEffect(bursting ? 1.18 : (pressing ? 1.03 : 1.0))
+                            .rotationEffect(.degrees(pressing ? sin(tearProgress * 28) * 2.2 : 0))
+                            .opacity(bursting ? 0 : 1)
+                            .gesture(tearGesture)
+                    }
                     Spacer()
                     if let hintText {
                         Text(hintText)
@@ -337,12 +367,22 @@ struct PackOpeningView: View {
                                         hasVideo: store.catalogs?.itemByLevelId[offer.skinLevelId]?.hasVideo ?? false,
                                         onToggleWishlist: { store.toggleWishlist(offer.displayName) }
                                     )
-                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    .transition(
+                                        .asymmetric(
+                                            insertion: .scale(scale: 0.82)
+                                                .combined(with: .opacity)
+                                                .combined(with: .move(edge: .bottom)),
+                                            removal: .opacity
+                                        )
+                                    )
                                 }
                             }
                             Button {
                                 if let end = store.result?.bonusEnd {
                                     store.markNMOpened(end: end)
+                                    // Kartu sudah terlihat di reveal; di toko
+                                    // tampil terbuka, bukan tertutup lagi.
+                                    store.setNMRevealed(Set(offers.map { $0.offerId }), end: end)
                                 }
                                 dismiss()
                             } label: {
@@ -373,15 +413,19 @@ struct PackOpeningView: View {
         LongPressGesture(minimumDuration: 1.2, maximumDistance: 60)
             .updating($pressing) { _, state, _ in state = true }
             .onEnded { _ in
-                withAnimation(.snappy(duration: 0.4)) { torn = true }
-                revealStaggered()
+                // Paket meledak cahaya dulu, baru kartu muncul bergiliran.
+                withAnimation(.easeOut(duration: 0.38)) { bursting = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+                    withAnimation(.snappy(duration: 0.4)) { torn = true }
+                    revealStaggered()
+                }
             }
     }
 
     private func revealStaggered() {
         for i in 1...max(offers.count, 1) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.22) {
-                withAnimation(.snappy(duration: 0.35)) { revealedCount = i }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.18) {
+                withAnimation(.spring(duration: 0.45, bounce: 0.25)) { revealedCount = i }
             }
         }
     }
@@ -450,7 +494,38 @@ private struct NightMarketCard: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 248)
-        .glassEffect(.regular.tint(Color(hex: "351d36").opacity(0.65)).interactive(), in: .rect(cornerRadius: 20))
+        .background(
+            ZStack {
+                LinearGradient(
+                    colors: [Color(hex: "241a3d"), Color(hex: "141e28"), Color(hex: "1b2a4a")],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                AngularGradient(
+                    colors: [
+                        Color(hex: "7dd3fc").opacity(0.22),
+                        Color(hex: "c4b5fd").opacity(0.18),
+                        Color.clear,
+                        Color(hex: "f0abfc").opacity(0.14),
+                        Color(hex: "7dd3fc").opacity(0.22),
+                    ],
+                    center: .center
+                )
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(
+                    LinearGradient(
+                        colors: [Color(hex: "818cf8").opacity(0.8), Color(hex: "c4b5fd").opacity(0.35)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.5
+                )
+        )
+        .shadow(color: Color(hex: "6366f1").opacity(0.35), radius: 14, y: 6)
     }
 
     private var front: some View {
